@@ -6,10 +6,10 @@
     <meta name="color-scheme" content="light dark">
     <title>引用参考文献作成ツール</title>
     <meta name="description" content="書籍・論文・Webサイトの参考文献を、ISBN・DOI・URLから自動で取得して統一形式に整えるツール">
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23b5472d'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='white' font-family='serif' font-weight='700'>“</text></svg>">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231e90ff'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='white' font-family='serif' font-weight='700'>“</text></svg>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Shippori+Mincho+B1:wght@600;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -27,18 +27,16 @@
     </svg>
 
     <header class="topbar">
-        <a class="brand" href="./">
-            <span class="brand-mark" aria-hidden="true">“</span>
-            <span class="brand-text">引用参考文献作成ツール</span>
-        </a>
-        <span class="brand-by">Dit-Lab.（Daiki ITO）</span>
+        <div class="topbar-inner">
+            <a class="brand" href="./">引用参考文献作成ツール</a>
+            <span class="brand-by">Dit-Lab.（Daiki ITO）</span>
+        </div>
     </header>
 
     <main class="page">
-        <section class="hero">
-            <p class="eyebrow">レポート・論文の参考文献を、統一した形式で。</p>
-            <h1>ISBN・DOI・URL を貼るだけで<br>参考文献の一行ができあがる。</h1>
-            <p class="lead">書籍は ISBN や書名から、論文は DOI や J-STAGE の URL から、Web ページは URL から情報を取り込みます。取り込んだ内容はその場で直せて、複数の文献はリストにまとめてコピーできます。</p>
+        <section class="intro">
+            <h1>引用参考文献作成ツール</h1>
+            <p>書籍は ISBN や書名、論文は DOI や J-STAGE の URL、Web ページは URL から情報を取り込み、レポート・論文用の参考文献の形式に整えます。取り込んだ内容はそのまま修正でき、複数の文献はリストにまとめてコピーできます。</p>
         </section>
 
         <nav class="source-switch" aria-label="文献の種類">
@@ -101,6 +99,11 @@
                         </button>
                     </form>
                     <div class="notice" id="paper-notice" hidden></div>
+                    <div class="lang-switch" id="paper-lang" hidden>
+                        <span>表記:</span>
+                        <button type="button" data-lang="ja">日本語</button>
+                        <button type="button" data-lang="en">English</button>
+                    </div>
 
                     <div class="fields" id="paper-fields">
                         <div class="field-grid">
@@ -173,7 +176,24 @@
                         <button class="btn btn-secondary" id="copy-all-btn" type="button" disabled>
                             <svg class="icon"><use href="#i-copy"/></svg><span>すべてコピー</span>
                         </button>
+                        <button class="btn btn-secondary" id="download-btn" type="button" disabled>テキストで保存</button>
                         <button class="btn btn-ghost" id="clear-list-btn" type="button" disabled>すべて削除</button>
+                    </div>
+                    <div class="bulk">
+                        <button class="bulk-toggle" id="bulk-toggle" type="button" aria-expanded="false">
+                            <svg class="icon"><use href="#i-plus"/></svg><span>URL・DOI・ISBN をまとめて取り込む</span>
+                        </button>
+                        <div class="bulk-body" id="bulk-body" hidden>
+                            <label class="sr-only" for="bulk-input">まとめて取り込む URL・DOI・ISBN</label>
+                            <textarea id="bulk-input" rows="5" placeholder="1行に1つずつ&#10;https://kou.oita-ed.jp/hita/&#10;10.15077/jjet.43041&#10;9784297100339"></textarea>
+                            <div class="bulk-actions">
+                                <button class="btn btn-primary" id="bulk-run-btn" type="button">
+                                    <svg class="icon"><use href="#i-arrow"/></svg><span>取り込んでリストに追加</span>
+                                </button>
+                            </div>
+                            <div class="notice" id="bulk-notice" hidden></div>
+                            <ul class="bulk-log" id="bulk-log"></ul>
+                        </div>
                     </div>
                 </section>
             </aside>
@@ -198,6 +218,12 @@
                     <p>日田高校の概要, 大分県立日田高等学校, https://kou.oita-ed.jp/hita/ (2020.07.27)</p>
                 </div>
             </div>
+            <details class="about">
+                <summary>ブラウザから直接送る（ブックマークレット）</summary>
+                <p>次のリンクをブックマークバーにドラッグしておくと、見ているページや論文のページで押すだけで、このツールに URL が送られて取り込みが始まります。</p>
+                <p><a class="bookmarklet" id="bookmarklet" href="#">📎 このページを引用する</a></p>
+                <p>URL に <code>?url=</code>、<code>?doi=</code>、<code>?isbn=</code> を付けて開くこともできます。例: <code id="param-example"></code></p>
+            </details>
             <details class="about">
                 <summary>なぜ参考文献が必要なのか</summary>
                 <p>レポートや論文で他の人の著作物を参照したときは、出典を明記します。著作権を尊重し、研究の透明性を保ち、読者が元の情報にたどり着けるようにするためです。このツールは、その記載を正確で統一された形式にそろえる手助けをします。</p>

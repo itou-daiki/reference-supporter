@@ -656,10 +656,10 @@ function parseJstageUrl(url) {
 }
 
 // J-STAGE の PDF URL などを記事ページのURLに正規化
-function normalizeJstageUrl(url) {
+function normalizeJstageUrl(url, lang = 'ja') {
     const info = parseJstageUrl(url);
     if (!info) return url;
-    return `https://www.jstage.jst.go.jp/article/${info.journalCode}/${info.volume}/${info.issue}/${info.articleId}/_article/-char/ja/`;
+    return `https://www.jstage.jst.go.jp/article/${info.journalCode}/${info.volume}/${info.issue}/${info.articleId}/_article/-char/${lang}/`;
 }
 
 // 著者名の正規化（「満下 健太」→「満下健太」、欧文はそのまま）
@@ -717,18 +717,68 @@ function parsePaperInfoFromHtml(html, url) {
     const issue = first('meta[name="citation_issue"]', 'meta[name="issue"]', 'meta[name="prism.number"]');
     const pages = pagesFrom(first('meta[name="citation_firstpage"]', 'meta[name="firstpage"]', 'meta[name="prism.startingPage"]'), first('meta[name="citation_lastpage"]', 'meta[name="lastpage"]', 'meta[name="prism.endingPage"]'));
     const doi = findDoi(first('meta[name="citation_doi"]', 'meta[name="doi"]', 'meta[name="DC.identifier"]', 'meta[name="dc.identifier"]', 'meta[name="prism.doi"]')) || '';
+    const source = `記事ページ（${getHostName(url) || url}）`;
 
-    return {
-        authors: joinAuthors(authors),
-        title,
-        journal,
-        volume,
-        issue,
-        pages,
-        year,
-        doi,
-        source: `記事ページ（${getHostName(url) || url}）`
-    };
+    const info = { authors: joinAuthors(authors), title, journal, volume, issue, pages, year, doi, source };
+
+    // J-STAGE は表示言語（/-char/ja/ か /-char/en/）と citation_* タグの言語が異なることがあるため、
+    // ページ本文側の題名・著者・誌名も別の候補として持つ
+    // J-STAGE 独自タグ（title / authors / journal_title）は表示言語側の書誌を持つ
+    const bodyTitle = first('meta[name="title"]') || cleanText(doc.querySelector('.global-article-title')?.textContent) || cleanText(doc.querySelector('title')?.textContent);
+    let bodyAuthors = all('meta[name="authors"]');
+    if (bodyAuthors.length === 0) {
+        const bodyAuthorsText = cleanText(doc.querySelector('.global-authors')?.textContent).replace(/著者情報.*$/, '');
+        bodyAuthors = bodyAuthorsText ? bodyAuthorsText.split(/[,，、]/).map(cleanText).filter(Boolean) : [];
+    }
+    const bodyJournal = first('meta[name="journal_title"]') || cleanText(doc.querySelector('.global-journal-title, .journal-title')?.textContent);
+    if (bodyTitle && !isSameName(bodyTitle, title)) {
+        info.alternate = {
+            authors: bodyAuthors.length ? joinAuthors(bodyAuthors) : '',
+            title: bodyTitle,
+            journal: bodyJournal && !isSameName(bodyJournal, journal) ? bodyJournal : '',
+            volume, issue, pages, year, doi, source
+        };
+    }
+    return info;
+}
+
+// 文字列の言語（日本語を含むか）
+function isJapaneseText(text) {
+    return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text || '');
+}
+
+function infoLanguage(info) {
+    return isJapaneseText(info.title) ? 'ja' : 'en';
+}
+
+// 複数の取得結果を言語ごとに統合する（先頭の結果を基本に、欠けている項目だけ補完）
+function mergeInfos(infos) {
+    if (infos.length === 0) return null;
+    const merged = { ...infos[0] };
+    delete merged.alternate;
+    for (const info of infos.slice(1)) {
+        for (const key of ['authors', 'title', 'journal', 'volume', 'issue', 'pages', 'year', 'doi']) {
+            if (!merged[key] && info[key]) merged[key] = info[key];
+        }
+    }
+    return merged;
+}
+
+// 取得結果（優先順）を日本語版・英語版に分ける。両方あれば両方返す
+function buildLanguageVariants(infos) {
+    const flat = [];
+    infos.filter(Boolean).forEach(info => {
+        flat.push(info);
+        if (info.alternate && info.alternate.title) flat.push({ ...info.alternate, source: info.source });
+    });
+    const ja = mergeInfos(flat.filter(i => infoLanguage(i) === 'ja'));
+    const en = mergeInfos(flat.filter(i => infoLanguage(i) === 'en'));
+    // 片方の言語にしかない数値項目（巻・号・ページ・年）は相互に補完
+    for (const [a, b] of [[ja, en], [en, ja]]) {
+        if (!a || !b) continue;
+        for (const key of ['volume', 'issue', 'pages', 'year', 'doi']) if (!a[key] && b[key]) a[key] = b[key];
+    }
+    return { ja: hasUsefulPaperInfo(ja) ? ja : null, en: hasUsefulPaperInfo(en) ? en : null };
 }
 
 function hasUsefulPaperInfo(info) {
@@ -835,55 +885,52 @@ async function lookupDoi(doi) {
         .sort((a, b) => b.service.priority - a.service.priority);
     if (found.length === 0) return null;
     // 最優先の結果を基本に、欠けている項目だけ他サービスで補完
-    const merged = { ...found[0].info };
-    for (const { info } of found.slice(1)) {
-        for (const key of ['authors', 'title', 'journal', 'volume', 'issue', 'pages', 'year']) {
-            if (!merged[key] && info[key]) merged[key] = info[key];
-        }
-    }
+    const merged = mergeInfos(found.map(x => x.info));
+    merged.all = found.map(x => x.info);
     return merged;
 }
 
 // 論文の入力（DOI / DOIを含むURL / J-STAGE URL / 論文ページURL）から情報を取得
+// 戻り値: { info: 優先する版, variants: { ja, en }, doi, notes }
 async function resolvePaper(input) {
     const text = cleanText(input);
-    const doi = findDoi(text);
     const isUrl = isValidUrl(text);
-    let info = null;
+    const jstage = isUrl ? parseJstageUrl(text) : null;
     const notes = [];
+    const collected = []; // 優先順に並べた取得結果
 
+    // 1. 記事ページ（J-STAGE は日本語・英語の両方）
+    if (isUrl) {
+        const pageUrls = jstage
+            ? [normalizeJstageUrl(text, 'ja'), normalizeJstageUrl(text, 'en')]
+            : [text];
+        const settled = await Promise.allSettled(pageUrls.map(async (u) => parsePaperInfoFromHtml(await fetchHtmlViaProxy(u), u)));
+        settled.forEach((r, i) => {
+            if (r.status === 'fulfilled' && (hasUsefulPaperInfo(r.value) || r.value.doi)) collected.push(r.value);
+            else notes.push(`ページ取得に失敗 (${pageUrls[i]})`);
+        });
+    }
+
+    // 2. DOI（入力に含まれるもの、または記事ページから見つかったもの）
+    const doi = findDoi(text) || collected.map(i => i.doi).find(Boolean) || null;
     if (doi) {
         try {
-            info = await lookupDoi(doi);
+            const looked = await lookupDoi(doi);
+            if (looked) collected.unshift(...(looked.all || [looked]));
         } catch (error) {
             notes.push(`DOI検索に失敗: ${error.message}`);
         }
     }
 
-    if (!hasUsefulPaperInfo(info) && isUrl) {
-        const pageUrl = normalizeJstageUrl(text);
-        try {
-            const html = await fetchHtmlViaProxy(pageUrl);
-            const fromHtml = parsePaperInfoFromHtml(html, pageUrl);
-            if (hasUsefulPaperInfo(fromHtml)) {
-                info = fromHtml;
-            } else if (fromHtml.doi) {
-                info = await lookupDoi(fromHtml.doi);
-            }
-        } catch (error) {
-            notes.push(`ページ取得に失敗: ${error.message}`);
-        }
+    const variants = buildLanguageVariants(collected);
+    let info = variants.ja || variants.en || null;
+
+    // 3. どれも取れない J-STAGE URL は、URL から分かる巻・号だけを事前入力
+    if (!info && jstage) {
+        info = { authors: '', title: '', journal: '', volume: jstage.volume, issue: jstage.issue, pages: '', year: '', doi: '', source: 'URL', partial: true };
     }
 
-    if (!hasUsefulPaperInfo(info) && isUrl) {
-        const jstage = parseJstageUrl(text);
-        if (jstage) {
-            // ページ取得もDOI検索もできない場合は、URLから分かる巻・号だけを事前入力
-            info = { authors: '', title: '', journal: '', volume: jstage.volume, issue: jstage.issue, pages: '', year: '', doi: '', source: 'URL', partial: true };
-        }
-    }
-
-    return { info, doi, notes };
+    return { info, variants, doi, notes };
 }
 
 // ============================================================
@@ -976,19 +1023,46 @@ async function searchBooks(query) {
         ? [searchBooksOpenBd(isbn), searchBooksGoogle(query, isbn), searchBooksNdl(query, isbn)]
         : [searchBooksGoogle(query, null), searchBooksNdl(query, null)];
     const settled = await Promise.allSettled(tasks);
-    const results = [];
-    const seen = new Set();
-    settled.forEach(r => {
-        if (r.status !== 'fulfilled') return;
-        r.value.forEach(book => {
-            const key = (book.isbn || '') + '|' + normalizeForCompare(book.title);
-            if (seen.has(key)) return;
-            seen.add(key);
-            results.push(book);
-        });
-    });
+    const results = mergeBookResults(settled.filter(r => r.status === 'fulfilled').flatMap(r => r.value));
     const failures = settled.filter(r => r.status === 'rejected').map(r => r.reason && r.reason.message);
     return { results, failures, allFailed: failures.length === tasks.length };
+}
+
+// 取得元をまたいで同じ本（ISBN または書名＋出版社が同じ）をまとめ、著者・出版社・発行年の欠けを補い合う
+function mergeBookResults(books) {
+    const merged = [];
+    for (const book of books) {
+        const key = book.isbn ? `isbn:${book.isbn}` : `t:${normalizeForCompare(book.title)}|${normalizeForCompare(book.publisher)}`;
+        const altKey = `t:${normalizeForCompare(book.title)}|${normalizeForCompare(book.publisher)}`;
+        const existing = merged.find(m => m.keys.has(key) || (book.publisher && m.keys.has(altKey)));
+        if (!existing) {
+            merged.push({ keys: new Set([key, altKey]), book: { ...book, sources: [book.source] } });
+            continue;
+        }
+        existing.keys.add(key);
+        const target = existing.book;
+        if (target.authors.length === 0 && book.authors.length) target.authors = book.authors;
+        if (!target.publisher && book.publisher) target.publisher = book.publisher;
+        if (!target.year && book.year) target.year = book.year;
+        if (!target.isbn && book.isbn) target.isbn = book.isbn;
+        if (!target.sources.includes(book.source)) target.sources.push(book.source);
+    }
+    // 著者・出版社・発行年がそろっているものを先に
+    return merged.map(m => ({ ...m.book, source: m.book.sources.join(' / ') }))
+        .sort((a, b) => completeness(b) - completeness(a));
+}
+
+function completeness(book) {
+    return (book.authors.length ? 1 : 0) + (book.publisher ? 1 : 0) + (book.year ? 1 : 0);
+}
+
+// 著者などが欠けている本を ISBN で他の取得元から補完
+async function enrichBook(book) {
+    if (!book.isbn || completeness(book) === 3) return book;
+    const settled = await Promise.allSettled([searchBooksOpenBd(book.isbn), searchBooksNdl('', book.isbn), searchBooksGoogle('', book.isbn)]);
+    const extra = settled.filter(r => r.status === 'fulfilled').flatMap(r => r.value);
+    const [merged] = mergeBookResults([book, ...extra]);
+    return merged || book;
 }
 
 // ============================================================
@@ -1052,7 +1126,7 @@ const SOURCES = {
 };
 
 const STORAGE_KEY = 'reference-supporter.list.v1';
-const state = { source: 'book', list: [] };
+const state = { source: 'book', list: [], paperVariants: null };
 
 const $ = (id) => document.getElementById(id);
 
@@ -1230,11 +1304,27 @@ function renderBookResults(results) {
     list.hidden = false;
 }
 
-function selectBook(book, element) {
+async function selectBook(book, element) {
     document.querySelectorAll('#book-results .result-item').forEach(el => el.classList.remove('is-selected'));
     if (element) element.classList.add('is-selected');
     writeFields('book', { authors: book.authors.join('・'), title: book.title, publisher: book.publisher, year: book.year });
     $('book-fields').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (completeness(book) < 3 && book.isbn) {
+        // 足りない項目を ISBN で補完（ユーザーが編集した欄は上書きしない）
+        setNotice('book-notice', 'loading', '不足している項目を他の取得元で探しています…');
+        const before = readFields('book');
+        const enriched = await enrichBook(book);
+        const now = readFields('book');
+        const patch = {};
+        if (!now.authors && before.authors === now.authors && enriched.authors.length) patch.authors = enriched.authors.join('・');
+        if (!now.publisher && before.publisher === now.publisher && enriched.publisher) patch.publisher = enriched.publisher;
+        if (!now.year && before.year === now.year && enriched.year) patch.year = enriched.year;
+        if (Object.keys(patch).length) writeFields('book', patch);
+        const missing = SOURCES.book.required.filter(k => !readFields('book')[k]);
+        setNotice('book-notice', missing.length ? 'warn' : 'ok', missing.length
+            ? `${missing.map(k => SOURCES.book.labels[k]).join('・')} が見つかりませんでした。奥付などを確認して入力してください。`
+            : '不足していた項目を補完しました。内容を確認してください。');
+    }
 }
 
 // ---- 論文 ----
@@ -1252,13 +1342,16 @@ async function handlePaperFetch(event) {
     const btn = $('paper-fetch-btn');
     setBusy(btn, true);
     setNotice('paper-notice', 'loading', '論文情報を取得しています…');
+    setPaperVariants(null);
     try {
-        const { info, doi } = await resolvePaper(query);
+        const { info, variants, doi } = await resolvePaper(query);
         if (info && !info.partial) {
             writeFields('paper', info);
+            setPaperVariants(variants);
             const missing = SOURCES.paper.required.filter(k => !info[k]);
+            const both = variants.ja && variants.en ? ' 日本語と英語の両方が見つかったので、切り替えて使えます。' : '';
             setNotice('paper-notice', missing.length ? 'warn' : 'ok',
-                `${info.source} から取得しました。` + (missing.length ? ` ${missing.map(k => SOURCES.paper.labels[k]).join('・')} は見つからなかったので入力してください。` : ' 内容を確認してください。'));
+                `${info.source} から取得しました。` + (missing.length ? ` ${missing.map(k => SOURCES.paper.labels[k]).join('・')} は見つからなかったので入力してください。` : ' 内容を確認してください。') + both);
         } else if (info && info.partial) {
             writeFields('paper', info);
             setNotice('paper-notice', 'warn', 'ページを取得できませんでした。URL から分かる巻・号だけ入れました。J-STAGE の記事ページに表示されている DOI を貼り付けると取得できることがあります。');
@@ -1273,6 +1366,26 @@ async function handlePaperFetch(event) {
     } finally {
         setBusy(btn, false);
     }
+}
+
+// 論文の言語切り替え（日本語・英語の両方が取れたときだけ表示）
+function setPaperVariants(variants) {
+    state.paperVariants = variants;
+    const box = $('paper-lang');
+    if (!variants || !(variants.ja && variants.en)) {
+        box.hidden = true;
+        return;
+    }
+    box.hidden = false;
+    const current = infoLanguage({ title: $('paper-title').value });
+    box.querySelectorAll('button').forEach(btn => btn.classList.toggle('is-active', btn.dataset.lang === current));
+}
+
+function applyPaperLanguage(lang) {
+    const v = state.paperVariants && state.paperVariants[lang];
+    if (!v) return;
+    writeFields('paper', v);
+    $('paper-lang').querySelectorAll('button').forEach(btn => btn.classList.toggle('is-active', btn.dataset.lang === lang));
 }
 
 // ---- Webサイト ----
@@ -1330,10 +1443,12 @@ function renderList() {
     state.list.forEach((item, index) => {
         const li = document.createElement('li');
         li.className = 'ref-item';
-        li.innerHTML = `<span class="ref-num">${index + 1}.</span><span class="ref-text">${escapeHtml(item.text)}</span>
+        li.innerHTML = `<span class="ref-num">${index + 1}.</span><span class="ref-text" title="クリックで編集">${escapeHtml(item.text)}</span>
             <span class="ref-tools">
                 <button type="button" title="コピー" aria-label="コピー" data-act="copy"><svg class="icon"><use href="#i-copy"/></svg></button>
                 <button type="button" class="danger" title="削除" aria-label="削除" data-act="delete"><svg class="icon"><use href="#i-trash"/></svg></button>
+                <button type="button" title="上へ" aria-label="上へ" data-act="up" ${index === 0 ? 'disabled' : ''}><svg class="icon" style="transform:rotate(-90deg)"><use href="#i-arrow"/></svg></button>
+                <button type="button" title="下へ" aria-label="下へ" data-act="down" ${index === state.list.length - 1 ? 'disabled' : ''}><svg class="icon" style="transform:rotate(90deg)"><use href="#i-arrow"/></svg></button>
             </span>`;
         li.querySelector('[data-act="copy"]').addEventListener('click', async () => { if (await copyText(item.text)) showToast('コピーしました'); });
         li.querySelector('[data-act="delete"]').addEventListener('click', () => {
@@ -1341,25 +1456,198 @@ function renderList() {
             saveList();
             renderList();
         });
+        li.querySelector('[data-act="up"]').addEventListener('click', () => moveListItem(index, -1));
+        li.querySelector('[data-act="down"]').addEventListener('click', () => moveListItem(index, 1));
+        // その場で編集（クリックで編集開始、Enter または欄外クリックで確定、Esc で取り消し）
+        const textEl = li.querySelector('.ref-text');
+        textEl.addEventListener('click', () => {
+            if (textEl.isContentEditable) return;
+            textEl.contentEditable = 'true';
+            li.classList.add('is-editing');
+            textEl.focus();
+        });
+        const finish = (commit) => {
+            if (!textEl.isContentEditable) return;
+            textEl.contentEditable = 'false';
+            li.classList.remove('is-editing');
+            const next = cleanText(textEl.textContent);
+            if (commit && next && next !== item.text) {
+                item.text = next;
+                saveList();
+                showToast('変更を保存しました');
+            }
+            textEl.textContent = item.text;
+        };
+        textEl.addEventListener('blur', () => finish(true));
+        textEl.addEventListener('keydown', e => {
+            if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+            if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+        });
         ol.appendChild(li);
     });
     $('ref-count').textContent = `${state.list.length} 件`;
     $('ref-empty').hidden = state.list.length > 0;
     $('copy-all-btn').disabled = state.list.length === 0;
+    $('download-btn').disabled = state.list.length === 0;
     $('clear-list-btn').disabled = state.list.length === 0;
+}
+
+function moveListItem(index, delta) {
+    const target = index + delta;
+    if (target < 0 || target >= state.list.length) return;
+    const [item] = state.list.splice(index, 1);
+    state.list.splice(target, 0, item);
+    saveList();
+    renderList();
+}
+
+// リストへ追加（重複は追加しない）
+function addCitationToList(text, type) {
+    if (!text) return false;
+    if (state.list.some(item => item.text === text)) return false;
+    state.list.push({ text, type, addedAt: Date.now() });
+    saveList();
+    renderList();
+    return true;
+}
+
+function downloadList() {
+    const text = state.list.map((item, i) => `${i + 1}. ${item.text}`).join('\n') + '\n';
+    const blob = new Blob(['\ufeff' + text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `参考文献リスト_${getCurrentDateString()}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ============================================================
+// まとめて取り込み（1行に1つの URL / DOI / ISBN）
+// ============================================================
+
+// 入力行から文献の種類を判定
+function detectSourceType(line) {
+    const text = cleanText(line);
+    if (!text) return null;
+    if (normalizeIsbn(text)) return 'book';
+    if (findDoi(text) || parseJstageUrl(text)) return 'paper';
+    if (isValidUrl(text)) {
+        // 学術誌の記事ページらしい URL は論文として扱う
+        if (/\/(article|articles|doi|abs|full|content)\//i.test(text) && /(jstage|doi|springer|wiley|elsevier|sciencedirect|nature|tandfonline|sagepub|acm|ieee|oup|cambridge|jst\.go\.jp|nii\.ac\.jp|ipsj|jsae|jsme)/i.test(text)) return 'paper';
+        return 'website';
+    }
+    return null;
+}
+
+// 1行を引用文献の文字列に変換
+async function resolveLineToCitation(line) {
+    const text = cleanText(line);
+    const type = detectSourceType(text);
+    if (!type) throw new Error('URL・DOI・ISBN として読み取れません');
+
+    if (type === 'book') {
+        const { results } = await searchBooks(text);
+        const book = results[0];
+        if (!book) throw new Error('書籍が見つかりません');
+        const f = { authors: book.authors.join('・'), title: book.title, publisher: book.publisher, year: book.year };
+        const missing = SOURCES.book.required.filter(k => !f[k]);
+        if (missing.length) throw new Error(`${missing.map(k => SOURCES.book.labels[k]).join('・')}が不明`);
+        return { type, text: formatBookCitation(f) };
+    }
+
+    if (type === 'paper') {
+        const { info } = await resolvePaper(text);
+        if (!info || info.partial) throw new Error('論文情報を取得できません');
+        const missing = SOURCES.paper.required.filter(k => !info[k]);
+        if (missing.length) throw new Error(`${missing.map(k => SOURCES.paper.labels[k]).join('・')}が不明`);
+        return { type, text: formatPaperCitation(info) };
+    }
+
+    const html = await fetchHtmlViaProxy(text);
+    const { pageTitle, siteName } = analyzeWebsiteHtml(html, text);
+    if (!pageTitle) throw new Error('ページタイトルを判定できません');
+    return { type, text: formatWebsiteCitation({ title: pageTitle, site: siteName || getHostName(text), url: text, date: getCurrentDateString() }) };
+}
+
+async function handleBulkRun() {
+    const lines = $('bulk-input').value.split(/\r?\n/).map(cleanText).filter(Boolean);
+    const log = $('bulk-log');
+    log.innerHTML = '';
+    if (lines.length === 0) {
+        setNotice('bulk-notice', 'error', '1行に1つずつ、URL・DOI・ISBN を入力してください。');
+        return;
+    }
+    const btn = $('bulk-run-btn');
+    setBusy(btn, true);
+    let added = 0;
+    let failed = 0;
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        setNotice('bulk-notice', 'loading', `${i + 1} / ${lines.length} 件目を取得しています…`);
+        const li = document.createElement('li');
+        li.innerHTML = `<span class="spinner" aria-hidden="true"></span><span>${escapeHtml(line)}</span>`;
+        log.appendChild(li);
+        try {
+            const { text, type } = await resolveLineToCitation(line);
+            const isNew = addCitationToList(text, type);
+            li.className = 'is-ok';
+            li.innerHTML = `<svg class="icon"><use href="#i-check"/></svg><span>${escapeHtml(text)}${isNew ? '' : '（すでにリストにあります）'}</span>`;
+            if (isNew) added++;
+        } catch (error) {
+            failed++;
+            li.className = 'is-fail';
+            li.innerHTML = `<svg class="icon"><use href="#i-info"/></svg><span>${escapeHtml(line)} — ${escapeHtml(error.message || '取得できません')}</span>`;
+        }
+    }
+    setBusy(btn, false);
+    setNotice('bulk-notice', failed ? 'warn' : 'ok', `${added} 件を追加しました。` + (failed ? ` ${failed} 件は取得できなかったので、上の欄から個別に入力してください。` : ''));
+    if (added) $('bulk-input').value = lines.filter((_, i) => log.children[i].classList.contains('is-fail')).join('\n');
+}
+
+// ============================================================
+// URL パラメータ / ブックマークレット
+// ============================================================
+
+function applyQueryParams() {
+    const params = new URLSearchParams(location.search);
+    const isbn = params.get('isbn');
+    const doi = params.get('doi');
+    const url = params.get('url');
+    if (isbn) {
+        switchSource('book');
+        $('book-query').value = isbn;
+        $('book-form').requestSubmit();
+    } else if (doi) {
+        switchSource('paper');
+        $('paper-query').value = doi;
+        $('paper-form').requestSubmit();
+    } else if (url) {
+        const type = detectSourceType(url) === 'paper' ? 'paper' : 'website';
+        switchSource(type);
+        $(type === 'paper' ? 'paper-query' : 'web-query').value = url;
+        $(type === 'paper' ? 'paper-form' : 'web-form').requestSubmit();
+    }
+}
+
+function setupBookmarklet() {
+    const base = location.origin + location.pathname;
+    const code = `javascript:void(window.open(${JSON.stringify(base)}+'?url='+encodeURIComponent(location.href),'_blank'))`;
+    const link = $('bookmarklet');
+    if (link) {
+        link.href = code;
+        link.addEventListener('click', e => { e.preventDefault(); showToast('このリンクをブックマークバーにドラッグしてください'); });
+    }
+    const example = $('param-example');
+    if (example) example.textContent = `${base}?url=https://kou.oita-ed.jp/hita/`;
 }
 
 function addToList() {
     const { text } = currentCitation();
     if (!text) return;
-    if (state.list.some(item => item.text === text)) {
-        showToast('同じ文献がすでにリストにあります');
-        return;
-    }
-    state.list.push({ text, type: state.source, addedAt: Date.now() });
-    saveList();
-    renderList();
-    showToast('リストに追加しました');
+    showToast(addCitationToList(text, state.source) ? 'リストに追加しました' : '同じ文献がすでにリストにあります');
 }
 
 // ---- 初期化 ----
@@ -1383,7 +1671,7 @@ function init() {
         const notice = { book: 'book-notice', paper: 'paper-notice', website: 'web-notice' }[state.source];
         setNotice(notice, '', '');
         if (state.source === 'book') { $('book-results').hidden = true; $('book-query').value = ''; }
-        if (state.source === 'paper') $('paper-query').value = '';
+        if (state.source === 'paper') { $('paper-query').value = ''; setPaperVariants(null); }
         if (state.source === 'website') $('web-query').value = '';
     });
     $('copy-all-btn').addEventListener('click', async () => {
@@ -1398,10 +1686,22 @@ function init() {
         renderList();
     });
 
+    $('download-btn').addEventListener('click', downloadList);
+    $('paper-lang').querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => applyPaperLanguage(btn.dataset.lang)));
+    $('bulk-toggle').addEventListener('click', () => {
+        const body = $('bulk-body');
+        body.hidden = !body.hidden;
+        $('bulk-toggle').setAttribute('aria-expanded', String(!body.hidden));
+        if (!body.hidden) $('bulk-input').focus();
+    });
+    $('bulk-run-btn').addEventListener('click', handleBulkRun);
+
     $('web-date').value = getCurrentDateString();
     loadList();
     renderList();
     updatePreview();
+    setupBookmarklet();
+    applyQueryParams();
 }
 
 if (typeof document !== 'undefined') {

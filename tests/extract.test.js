@@ -196,6 +196,34 @@ function runUiTests() {
     check('ui copy disabled when missing', w.document.getElementById('copy-btn').disabled, true);
 
 
+
+    // ---- まとめて取り込み: 種類判定 ----
+    check('detect isbn', w.detectSourceType('978-4-297-10033-9'), 'book');
+    check('detect doi', w.detectSourceType('10.15077/jjet.43041'), 'paper');
+    check('detect jstage', w.detectSourceType('https://www.jstage.jst.go.jp/article/jjet/44/1/44_43041/_pdf'), 'paper');
+    check('detect nature article', w.detectSourceType('https://www.nature.com/articles/nature12373'), 'paper');
+    check('detect website', w.detectSourceType('https://kou.oita-ed.jp/hita/'), 'website');
+    check('detect garbage', w.detectSourceType('こんにちは'), null);
+    // ---- リスト: 追加・並べ替え ----
+    w.localStorage.clear(); w.state && (w.state.list = []);
+    check('list add', w.addCitationToList('A(2001), a, p', 'book'), true);
+    check('list add dup', w.addCitationToList('A(2001), a, p', 'book'), false);
+    w.addCitationToList('B(2002), b, p', 'book');
+    const n = w.document.querySelectorAll('#ref-list .ref-item').length;
+    w.moveListItem(n - 1, -1);
+    check('list move', w.document.querySelectorAll('#ref-list .ref-text')[n - 2].textContent, 'B(2002), b, p');
+
+
+    // ---- 論文: meta が英語・本文が日本語の J-STAGE ページ（両言語を保持） ----
+    const jsser = w.parsePaperInfoFromHtml(fs.readFileSync(path.join(FIX, 'jstage_article_en_meta.html'), 'utf8'), 'https://www.jstage.jst.go.jp/article/jsser/39/3/39_No_3_240301/_article/-char/ja/');
+    check('jsser en meta', { t: jsser.title.slice(0, 20), a: jsser.authors, d: jsser.doi }, { t: 'Practical Approaches', a: 'Daiki ITO・Hisashi NAKAHARA・Shotarou SUGIYAMA', d: '10.14935/jsser.39.3_1' });
+    check('jsser ja alternate', { t: jsser.alternate && jsser.alternate.title, a: jsser.alternate && jsser.alternate.authors }, { t: '情報系探究活動の先導的改革に向けた実践', a: '伊藤大貴・中原久志・杉山昇太郎' });
+    const variants = w.buildLanguageVariants([{ authors: '伊藤大貴', title: '情報系探究活動の先導的改革に向けた実践', journal: '日本科学教育学会研究会研究報告', volume: '39', issue: '3', pages: '1-4', year: '2025', doi: '10.14935/jsser.39.3_1', source: 'CiNii' }, jsser]);
+    check('variants ja', variants.ja && variants.ja.journal, '日本科学教育学会研究会研究報告');
+    check('variants en', variants.en && { t: variants.en.title.slice(0, 20), j: variants.en.journal, p: variants.en.pages }, { t: 'Practical Approaches', j: 'JSSE Research Report', p: '1-4' });
+    check('variants only ja when no english', w.buildLanguageVariants([{ authors: 'A', title: '日本語題', journal: 'J', year: '2020' }]).en, null);
+    check('normalizeJstageUrl en', w.normalizeJstageUrl('https://www.jstage.jst.go.jp/article/jsser/39/3/39_No_3_240301/_pdf/-char/en', 'en'), 'https://www.jstage.jst.go.jp/article/jsser/39/3/39_No_3_240301/_article/-char/en/');
+
     console.log(`\n${pass} passed, ${fail} failed`);
     process.exit(fail ? 1 : 0);
 }
