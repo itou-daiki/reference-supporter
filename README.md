@@ -74,7 +74,7 @@
 
 ### CORS制限について
 - J-STAGEおよび外部Webサイトからのデータ取得は、CORS（Cross-Origin Resource Sharing）制限により、ブラウザから直接アクセスできない場合があります
-- 現在は `api.allorigins.win` というCORSプロキシサービスを使用していますが、本格運用では以下の対策を推奨します：
+- 現在は複数のCORSプロキシ（`api.codetabs.com`, `api.allorigins.win`, `r.jina.ai`, `api.cors.lol`, `proxy.cors.sh`）へ同時に要求し、最初に有効なHTMLを返したものを採用しています。取得したHTMLは文字コード（UTF-8 / Shift_JIS / EUC-JP など）を自動判定してデコードします。本格運用では以下の対策を推奨します：
 
 1. **バックエンドサーバーの設置**
    - Node.js + Express などでプロキシサーバーを作成

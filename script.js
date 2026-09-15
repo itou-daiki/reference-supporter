@@ -405,99 +405,192 @@ async function extractPaper() {
     }
 }
 
-// 共通のプロキシ抽出関数（論文用）
-async function extractWithProxy(url) {
-    const proxyConfigs = [
-        {
-            url: `https://proxy.cors.sh/${url}`,
-            parseResponse: (text) => text,
-            timeout: 15000, // Increase timeout slightly
-            isText: true,
-            headers: { 'x-cors-api-key': 'temp_892349872349872' } // A different temp key, might help
-        },
-        {
-            url: `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`,
-            parseResponse: (text) => text,
-            timeout: 15000,
-            isText: true
-        }
-    ];
+// ============================================================
+// HTML取得（CORSプロキシ経由）と文字コード判定
+// ============================================================
 
-    for (const config of proxyConfigs) {
-        try {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), config.timeout);
+// 利用するプロキシ（上から順に試行）
+// ・HTMLをそのまま返すもの（バイト列を受け取り、こちらで文字コードを判定）
+// ・r.jina.ai はレンダリング済みHTMLをUTF-8で返す（JS描画ページにも対応）
+const HTML_PROXY_CONFIGS = [
+    {
+        name: 'codetabs',
+        build: (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`,
+        timeout: 10000
+    },
+    {
+        name: 'allorigins',
+        build: (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+        timeout: 10000
+    },
+    {
+        name: 'jina',
+        build: (u) => `https://r.jina.ai/${u}`,
+        headers: { 'X-Return-Format': 'html' },
+        timeout: 20000
+    },
+    {
+        name: 'cors.lol',
+        build: (u) => `https://api.cors.lol/?url=${encodeURIComponent(u)}`,
+        timeout: 10000
+    },
+    {
+        name: 'cors.sh',
+        build: (u) => `https://proxy.cors.sh/${u}`,
+        headers: { 'x-cors-api-key': 'temp_892349872349872' },
+        timeout: 10000
+    }
+];
 
-            const response = await fetch(config.url, {
-                signal: controller.signal,
-                headers: config.headers || {}
-            });
-            clearTimeout(timeoutId);
+// Content-Type ヘッダから charset を取り出す
+function charsetFromContentType(contentType) {
+    if (!contentType) return null;
+    const m = /charset\s*=\s*["']?\s*([\w.:-]+)/i.exec(contentType);
+    return m ? m[1].toLowerCase() : null;
+}
 
-            if (response.ok) {
-                const htmlContent = config.isText
-                    ? await response.text()
-                    : config.parseResponse(await response.json());
+// HTML先頭付近の <meta charset> / <meta http-equiv="Content-Type"> から charset を取り出す
+function charsetFromHtmlHead(bytes) {
+    const head = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 8192)));
+    const m1 = /<meta[^>]+charset\s*=\s*["']?\s*([\w.:-]+)/i.exec(head);
+    if (m1) return m1[1].toLowerCase();
+    const m2 = /<\?xml[^>]+encoding\s*=\s*["']([\w.:-]+)["']/i.exec(head);
+    if (m2) return m2[1].toLowerCase();
+    return null;
+}
 
-                if (htmlContent && htmlContent.length > 100) {
-                    return parsePaperInfoFromHtml(htmlContent, url);
-                }
-            }
-        } catch (error) {
-            // タイムアウトやネットワークエラーは次のプロキシを試行
-            continue;
-        }
+function normalizeCharsetLabel(label) {
+    if (!label) return null;
+    const l = label.toLowerCase().replace(/_/g, '-');
+    if (['shift-jis', 'shiftjis', 'sjis', 'x-sjis', 'ms932', 'windows-31j', 'cp932', 'shift-jis'].includes(l)) return 'shift_jis';
+    if (['euc-jp', 'eucjp', 'x-euc-jp'].includes(l)) return 'euc-jp';
+    if (['iso-2022-jp', 'jis', 'csiso2022jp'].includes(l)) return 'iso-2022-jp';
+    if (['utf8', 'utf-8', 'unicode-1-1-utf-8'].includes(l)) return 'utf-8';
+    return l;
+}
+
+function countReplacementChars(text) {
+    let n = 0;
+    for (let i = 0; i < text.length; i++) {
+        if (text.charCodeAt(i) === 0xFFFD) n++;
+    }
+    return n;
+}
+
+function tryDecode(bytes, label, fatal) {
+    try {
+        return new TextDecoder(label, { fatal }).decode(bytes);
+    } catch {
+        return null;
+    }
+}
+
+// バイト列を文字コードを判定してデコードする
+// 1. UTF-8として厳密にデコードできればそれを採用（プロキシがUTF-8に変換済みの場合を含む）
+// 2. ヘッダ / <meta> で宣言された文字コード
+// 3. 日本語でよく使われる文字コードを試し、置換文字(U+FFFD)が最も少ないものを採用
+function decodeHtmlBytes(buffer, contentType) {
+    const bytes = new Uint8Array(buffer);
+    if (bytes.length === 0) return '';
+
+    // BOM
+    if (bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+        return new TextDecoder('utf-8').decode(bytes);
     }
 
-    throw new Error('プロキシでの抽出に失敗しました');
+    const strictUtf8 = tryDecode(bytes, 'utf-8', true);
+    if (strictUtf8 !== null) return strictUtf8;
+
+    const declared = normalizeCharsetLabel(charsetFromContentType(contentType))
+        || normalizeCharsetLabel(charsetFromHtmlHead(bytes));
+
+    const candidates = [];
+    if (declared && declared !== 'utf-8') candidates.push(declared);
+    ['shift_jis', 'euc-jp', 'iso-2022-jp'].forEach(c => { if (!candidates.includes(c)) candidates.push(c); });
+
+    let best = null;
+    let bestScore = Infinity;
+    for (const label of candidates) {
+        const text = tryDecode(bytes, label, false);
+        if (text === null) continue;
+        const score = countReplacementChars(text);
+        if (score < bestScore) {
+            bestScore = score;
+            best = text;
+            if (score === 0) break;
+        }
+    }
+    if (best !== null) return best;
+    return new TextDecoder('utf-8').decode(bytes);
+}
+
+// プロキシからの応答がHTMLらしいか判定（エラーメッセージや空応答を除外）
+function looksLikeHtml(text) {
+    if (!text || text.length < 100) return false;
+    const head = text.slice(0, 4000).toLowerCase();
+    return head.includes('<html') || head.includes('<head') || head.includes('<title') || head.includes('<meta') || head.includes('<body');
+}
+
+// サーバエラー・アクセス拒否・Bot判定ページなど、目的のページではない応答か判定
+const ERROR_PAGE_TITLE_PATTERNS = [/\b(500|502|503|504|403|401)\b.*(error|エラー)/i, /(error|エラー).*\b(500|502|503|504|403|401)\b/i, /internal server error/i, /service unavailable/i, /bad gateway/i, /gateway time-?out/i, /forbidden/i, /access denied/i, /just a moment/i, /attention required/i, /are you a robot/i, /captcha/i, /^\s*error\s*$/i, /サーバー?エラー/];
+
+function looksLikeErrorPage(html) {
+    const m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html.slice(0, 20000));
+    const title = m ? m[1].replace(/\s+/g, ' ').trim() : '';
+    if (!title) return false;
+    return ERROR_PAGE_TITLE_PATTERNS.some(p => p.test(title));
+}
+
+// 1つのプロキシからHTMLを取得（HTMLらしい応答が得られなければ reject）
+async function fetchHtmlFromProxy(config, url, signal) {
+    const response = await fetch(config.build(url), {
+        signal,
+        headers: config.headers || {}
+    });
+    if (!response.ok) {
+        throw new Error(`${config.name}: HTTP ${response.status}`);
+    }
+    const buffer = await response.arrayBuffer();
+    const html = decodeHtmlBytes(buffer, response.headers.get('content-type'));
+    if (!looksLikeHtml(html)) {
+        throw new Error(`${config.name}: HTMLではない応答`);
+    }
+    if (looksLikeErrorPage(html)) {
+        throw new Error(`${config.name}: エラーページが返された`);
+    }
+    return html;
+}
+
+// 指定URLのHTMLを取得する
+// 応答しないプロキシで待たされないよう、全プロキシへ同時に要求し、最初に有効なHTMLを返したものを採用する
+async function fetchHtmlViaProxy(url) {
+    const controllers = HTML_PROXY_CONFIGS.map(() => new AbortController());
+    const attempts = HTML_PROXY_CONFIGS.map((config, i) => {
+        const timeoutId = setTimeout(() => controllers[i].abort(), config.timeout);
+        return fetchHtmlFromProxy(config, url, controllers[i].signal)
+            .finally(() => clearTimeout(timeoutId));
+    });
+
+    try {
+        const html = await Promise.any(attempts);
+        controllers.forEach(c => c.abort()); // 残りの要求を中断
+        return html;
+    } catch (aggregateError) {
+        const reasons = (aggregateError && aggregateError.errors) || [];
+        console.warn('All proxies failed:', reasons.map(e => (e && e.message) || String(e)));
+        throw new Error('プロキシでの抽出に失敗しました');
+    }
+}
+
+// 共通のプロキシ抽出関数（論文用）
+async function extractWithProxy(url) {
+    const html = await fetchHtmlViaProxy(url);
+    return parsePaperInfoFromHtml(html, url);
 }
 
 // Webサイト抽出用のプロキシ関数（HTML文字列を返す）
 async function extractWebsiteWithProxy(url) {
-    // 複数のプロキシサービスを試行（優先順位順）
-    const proxyConfigs = [
-        {
-            url: `https://proxy.cors.sh/${url}`,
-            parseResponse: (text) => text,
-            timeout: 15000, // Increase timeout slightly
-            isText: true,
-            headers: { 'x-cors-api-key': 'temp_892349872349872' } // A different temp key, might help
-        },
-        {
-            url: `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`,
-            parseResponse: (text) => text,
-            timeout: 15000,
-            isText: true
-        }
-    ];
-
-    for (const config of proxyConfigs) {
-        try {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), config.timeout);
-
-            const response = await fetch(config.url, {
-                signal: controller.signal,
-                headers: config.headers || {}
-            });
-            clearTimeout(timeoutId);
-
-            if (response.ok) {
-                const htmlContent = config.isText
-                    ? await response.text()
-                    : config.parseResponse(await response.json());
-
-                if (htmlContent && htmlContent.length > 100) {
-                    return htmlContent; // HTML文字列をそのまま返す
-                }
-            }
-        } catch (error) {
-            // タイムアウトやネットワークエラーは次のプロキシを試行
-            continue;
-        }
-    }
-
-    throw new Error('プロキシでの抽出に失敗しました');
+    return fetchHtmlViaProxy(url);
 }
 
 // HTMLから論文情報を解析
@@ -534,7 +627,7 @@ function parsePaperInfoFromHtml(html, url) {
     if (meta.firstpage && meta.lastpage) {
         pages = `${meta.firstpage}-${meta.lastpage}`;
     } else if (meta.citationFirstPage && meta.citationLastPage) {
-        pages = `${meta.firstpage}-${meta.lastpage}`;
+        pages = `${meta.citationFirstPage}-${meta.citationLastPage}`;
     } else if (meta.firstpage) {
         pages = meta.firstpage;
     } else if (meta.citationFirstPage) {
@@ -892,141 +985,401 @@ function isValidUrl(string) {
     }
 }
 
-// Webサイト情報解析（大幅改善版）
+// ============================================================
+// Webサイト情報解析（ページタイトル・サイト名の抽出）
+// ============================================================
+
+// 空白（全角スペース・改行・タブ含む）を1つの半角スペースに正規化
+function cleanText(value) {
+    if (value === null || value === undefined) return '';
+    return String(value).replace(/[\s　 ]+/g, ' ').trim();
+}
+
+// 比較用に正規化（小文字化・空白除去・全角英数を半角に）
+function normalizeForCompare(value) {
+    return cleanText(value)
+        .toLowerCase()
+        .replace(/[！-～]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+        .replace(/[\s　]/g, '')
+        .replace(/[「」『』【】\[\]()（）]/g, '');
+}
+
+// 「公式サイト」「ホームページ」など、サイト名に付随しがちな一般語
+const GENERIC_SITE_WORDS_REGEX = /(公式ホームページ|公式ウェブサイト|公式サイト|オフィシャルサイト|オフィシャル|公式|ホームページ|ウェブサイト|webサイト|website|officialsite|official|homepage|トップページ|top|hp)/g;
+
+function stripGenericSiteWords(normalized) {
+    return normalized.replace(GENERIC_SITE_WORDS_REGEX, '');
+}
+
+function isSameName(a, b) {
+    const na = normalizeForCompare(a);
+    const nb = normalizeForCompare(b);
+    if (!na || !nb) return false;
+    if (na === nb) return true;
+    const sa = stripGenericSiteWords(na);
+    const sb = stripGenericSiteWords(nb);
+    if (sa && sb && sa === sb) return true; // 「文部科学省」と「文部科学省ホームページ」
+    // 「日田高校」と「大分県立日田高校」のような包含関係（短い方が4文字以上で、極端な長さ差がない）
+    const shorter = na.length <= nb.length ? na : nb;
+    const longer = na.length <= nb.length ? nb : na;
+    return shorter.length >= 4 && longer.includes(shorter) && shorter.length * 3 >= longer.length;
+}
+
+// タイトルをセパレータで分割（「ページ | サイト」「ページ - サイト」「ページ｜サイト」など）
+const TITLE_SEPARATOR_REGEX = /\s*[|｜│‖]\s*|\s+[-–—−－―]\s+|\s*[»«›‹]\s*|\s*::\s*|\s+[>＞]\s+|\s+\/\s+/;
+
+function splitTitle(title) {
+    return cleanText(title).split(TITLE_SEPARATOR_REGEX).map(cleanText).filter(Boolean);
+}
+
+// ドメイン名（www. を除いたホスト名）
+function getHostName(url) {
+    try {
+        return new URL(url).hostname.replace(/^www\./i, '');
+    } catch {
+        return '';
+    }
+}
+
+// ホスト名からサイトを識別しそうなラベルを取り出す（例: kou.oita-ed.jp -> ["kou", "oita-ed", "oita", "ed"]）
+const GENERIC_DOMAIN_LABELS = new Set(['www', 'co', 'ne', 'or', 'ac', 'go', 'lg', 'ed', 'gr', 'ad', 'jp', 'com', 'net', 'org', 'info', 'biz', 'edu', 'gov', 'io', 'app', 'dev', 'pref', 'city', 'town', 'vill', 'blog', 'web', 'home', 'main', 'html', 'php']);
+
+function domainKeywords(url) {
+    const host = getHostName(url).toLowerCase();
+    if (!host) return [];
+    const words = [];
+    host.split('.').forEach(label => {
+        if (!label || GENERIC_DOMAIN_LABELS.has(label)) return;
+        words.push(label);
+        label.split(/[-_]/).forEach(part => { if (part.length >= 3 && !GENERIC_DOMAIN_LABELS.has(part)) words.push(part); });
+    });
+    return [...new Set(words)].filter(w => w.length >= 3);
+}
+
+// セグメントがドメイン名に由来しそうか（例: "Vector" と vector.co.jp）
+function matchesDomain(segment, url) {
+    const seg = normalizeForCompare(segment).replace(/[^a-z0-9]/g, '');
+    if (seg.length < 3) return false;
+    return domainKeywords(url).some(word => {
+        const w = word.replace(/[^a-z0-9]/g, '');
+        return w.length >= 3 && (seg === w || (seg.length >= 4 && w.includes(seg)) || (w.length >= 4 && seg.includes(w)));
+    });
+}
+
+// Cookie同意バナーやエラーページなど、ページタイトルとして不適切なもの
+const TITLE_REJECT_PATTERNS = [/見つかりません/, /見つけることができません/, /存在しません/, /ページが(ありません|削除)/, /アクセスできません/, /cookie/i, /クッキー/, /欧州経済領域/, /\bEEA\b/, /プライバシーポリシー/, /privacy policy/i, /^404\b/, /page not found/i, /not found/i, /^error\b/i, /エラー/, /javascript.*(有効|enable)/i, /^(menu|メニュー|ナビゲーション|navigation)$/i, /^(skip to|本文へ|コンテンツへ)/i, /^(ページタイトル|タイトル|title|untitled|無題)$/i];
+
+function isRejectedTitle(title) {
+    return TITLE_REJECT_PATTERNS.some(p => p.test(title));
+}
+
+// 著作権表記からサイト名を推測（"Copyright © 2024 日田高校 All Rights Reserved." -> "日田高校"）
+function siteNameFromCopyright(text) {
+    let s = cleanText(text);
+    if (!s) return '';
+    s = s.replace(/copyright/ig, ' ')
+        .replace(/©|\(c\)|（c）|&copy;/ig, ' ')
+        .replace(/all\s+rights?\s+reserved\.?/ig, ' ')
+        .replace(/\b(19|20)\d{2}\b(\s*[-–—~〜]\s*(19|20)?\d{2})?/g, ' ')
+        .replace(/[,.。、]+$/g, ' ')
+        .replace(/^[\s,.\-–—:：]+|[\s,.\-–—:：]+$/g, '')
+        .trim();
+    s = cleanText(s);
+    if (!s || s.length < 2 || s.length > 60) return '';
+    return s;
+}
+
+// JSON-LD を平坦化（@graph・配列を展開）
+function flattenJsonLd(data, out = []) {
+    if (!data) return out;
+    if (Array.isArray(data)) {
+        data.forEach(d => flattenJsonLd(d, out));
+        return out;
+    }
+    if (typeof data === 'object') {
+        out.push(data);
+        if (data['@graph']) flattenJsonLd(data['@graph'], out);
+    }
+    return out;
+}
+
+function jsonLdTypes(obj) {
+    const t = obj['@type'];
+    if (!t) return [];
+    return (Array.isArray(t) ? t : [t]).map(v => String(v).toLowerCase());
+}
+
+function jsonLdName(value, depth = 0) {
+    if (!value || depth > 3) return '';
+    if (typeof value === 'string') return cleanText(value);
+    if (typeof value === 'number') return String(value);
+    if (Array.isArray(value)) {
+        for (const v of value) {
+            const s = jsonLdName(v, depth + 1);
+            if (s) return s;
+        }
+        return '';
+    }
+    if (typeof value === 'object') {
+        if (value['@value'] !== undefined) return jsonLdName(value['@value'], depth + 1);
+        return jsonLdName(value.name, depth + 1) || jsonLdName(value.headline, depth + 1) || jsonLdName(value.alternateName, depth + 1);
+    }
+    return '';
+}
+
+const JSONLD_PAGE_TYPES = ['article', 'newsarticle', 'blogposting', 'webpage', 'itempage', 'aboutpage', 'contactpage', 'faqpage', 'collectionpage', 'profilepage', 'qapage', 'techarticle', 'scholarlyarticle', 'report', 'creativework', 'product', 'event', 'recipe', 'videoobject'];
+
+function collectJsonLdHints(doc) {
+    const hints = { titles: [], siteNames: [] };
+    doc.querySelectorAll('script[type="application/ld+json"]').forEach(element => {
+        let parsed;
+        try {
+            parsed = JSON.parse(element.textContent);
+        } catch {
+            return;
+        }
+        flattenJsonLd(parsed).forEach(obj => {
+            const types = jsonLdTypes(obj);
+            if (types.includes('website') && obj.name) {
+                hints.siteNames.push({ value: jsonLdName(obj.name), priority: 8, source: 'JSON-LD WebSite', strong: true });
+            }
+            if (obj.publisher) {
+                const name = jsonLdName(obj.publisher);
+                if (name) hints.siteNames.push({ value: name, priority: 4, source: 'JSON-LD publisher', strong: false });
+            }
+            if (types.includes('organization') && obj.name && !obj.publisher) {
+                hints.siteNames.push({ value: jsonLdName(obj.name), priority: 3, source: 'JSON-LD Organization', strong: false });
+            }
+            if (types.some(t => JSONLD_PAGE_TYPES.includes(t))) {
+                // Wikipedia のように name がタイトルで headline が説明文の場合があるため name を優先
+                const name = jsonLdName(obj.name);
+                const headline = jsonLdName(obj.headline);
+                if (name) hints.titles.push({ value: name, priority: 7, source: 'JSON-LD name' });
+                if (headline && headline !== name) hints.titles.push({ value: headline, priority: 7, source: 'JSON-LD headline' });
+            }
+        });
+    });
+    return hints;
+}
+
+function metaContent(doc, selector) {
+    const el = doc.querySelector(selector);
+    return el ? cleanText(el.getAttribute('content')) : '';
+}
+
+function elementText(doc, selector) {
+    const el = doc.querySelector(selector);
+    return el ? cleanText(el.textContent) : '';
+}
+
+function logoText(doc) {
+    const selectors = ['header .logo img[alt]', '.site-logo img[alt]', '#logo img[alt]', '.logo img[alt]', 'header a[rel="home"] img[alt]', 'a.navbar-brand img[alt]', 'header h1 img[alt]', 'header h1 a', 'header .site-title', 'header .site-name', '.site-title', '.site-name', '#site-title', 'a[rel="home"]', 'a.navbar-brand', '.brand', 'header .logo', '#logo'];
+    for (const selector of selectors) {
+        const el = doc.querySelector(selector);
+        if (!el) continue;
+        const text = cleanText(el.tagName === 'IMG' ? el.getAttribute('alt') : el.textContent);
+        if (text && text.length >= 2 && text.length <= 40 && !/^(logo|ロゴ|home|ホーム|top)$/i.test(text)) return text;
+    }
+    return '';
+}
+
+function pickBest(candidates, isValid) {
+    let best = null;
+    for (const c of candidates) {
+        const value = cleanText(c.value);
+        if (!value || !isValid(value)) continue;
+        if (!best || c.priority > best.priority) best = { ...c, value };
+    }
+    return best ? best.value : '';
+}
+
+// 通常のセパレータで分割できないタイトルについて、末尾/先頭にサイト名（既知のもの、またはドメイン由来）が
+// 「：」「:」「／」「/」「-」などで付いていれば取り除く（例: "学習指導要領：文部科学省"）
+const LOOSE_SEPARATOR_REGEX = /\s*[：:／/\-－–—・]\s*/g;
+
+function stripSiteNameAtEnds(title, knownSiteName, url, siteHints = []) {
+    const matchesSite = (seg) => (knownSiteName && isSameName(seg, knownSiteName)) || matchesDomain(seg, url) || siteHints.some(h => isSameName(seg, h));
+    const positions = [];
+    let m;
+    LOOSE_SEPARATOR_REGEX.lastIndex = 0;
+    while ((m = LOOSE_SEPARATOR_REGEX.exec(title)) !== null) {
+        if (m[0].length === 0) { LOOSE_SEPARATOR_REGEX.lastIndex++; continue; }
+        positions.push({ start: m.index, end: m.index + m[0].length });
+    }
+    // 末尾側: 最後のセパレータ以降がサイト名なら除去
+    for (let i = positions.length - 1; i >= 0; i--) {
+        const tail = cleanText(title.slice(positions[i].end));
+        const head = cleanText(title.slice(0, positions[i].start));
+        if (head && tail && matchesSite(tail)) return { pageTitle: head, siteName: knownSiteName || tail, kind: knownSiteName ? 'known' : 'domain' };
+    }
+    // 先頭側: 最初のセパレータ以前がサイト名なら除去
+    for (let i = 0; i < positions.length; i++) {
+        const head = cleanText(title.slice(0, positions[i].start));
+        const tail = cleanText(title.slice(positions[i].end));
+        if (head && tail && matchesSite(head)) return { pageTitle: tail, siteName: knownSiteName || head, kind: knownSiteName ? 'known' : 'domain' };
+    }
+    return { pageTitle: title, siteName: '', kind: 'none' };
+}
+
+// タイトル文字列からサイト名を取り除き、ページタイトルを得る
+// 戻り値: { pageTitle, siteName }  siteName は既知でなければタイトルから推測したもの（なければ ''）
+// kind: 'known'(既知のサイト名と一致) / 'domain'(ドメイン名やその他のヒントと一致) / 'positional'(位置から推定) / 'none'
+function separateTitleAndSite(rawTitle, knownSiteName, url, siteHints = []) {
+    const segments = splitTitle(rawTitle);
+    if (segments.length === 0) return { pageTitle: '', siteName: '', kind: 'none' };
+    if (segments.length === 1) {
+        const only = segments[0];
+        if (knownSiteName && isSameName(only, knownSiteName)) return { pageTitle: '', siteName: knownSiteName, kind: 'known' };
+        return stripSiteNameAtEnds(only, knownSiteName, url, siteHints);
+    }
+
+    const removeAt = (idx) => {
+        const rest = segments.filter((_, i) => i !== idx);
+        // サイト名が先頭なら「サイト | カテゴリ | ページ」形式とみなし最後を、そうでなければ先頭をページ名とする
+        return rest.length === 0 ? '' : (idx === 0 ? rest[rest.length - 1] : rest[0]);
+    };
+
+    // 既知のサイト名と一致するセグメントを除去
+    if (knownSiteName) {
+        const idx = segments.findIndex(seg => isSameName(seg, knownSiteName));
+        if (idx !== -1) return { pageTitle: removeAt(idx), siteName: knownSiteName, kind: 'known' };
+    }
+
+    // ドメイン名に由来するセグメント、または他のヒント（著作権表記・ロゴ等）と一致するセグメントをサイト名とみなす
+    const domainIdx = segments.findIndex(seg => matchesDomain(seg, url) || siteHints.some(h => isSameName(seg, h)));
+    if (domainIdx !== -1) {
+        return { pageTitle: removeAt(domainIdx), siteName: segments[domainIdx], kind: 'domain' };
+    }
+
+    // 一般的な「ページタイトル | (カテゴリ |) サイト名」形式とみなす
+    return { pageTitle: segments[0], siteName: segments[segments.length - 1], kind: 'positional' };
+}
+
+// HTMLからページタイトルとサイト名を抽出する（純粋関数・テスト可能）
+function analyzeWebsiteHtml(html, url) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, 'text/html');
+    const jsonLd = collectJsonLdHints(doc);
+    const hostName = getHostName(url);
+
+    // ---- サイト名候補 ----
+    const siteNameCandidates = [
+        ...jsonLd.siteNames,
+        { value: metaContent(doc, 'meta[property="og:site_name"]'), priority: 9, source: 'og:site_name' },
+        { value: metaContent(doc, 'meta[name="og:site_name"]'), priority: 9, source: 'og:site_name' },
+        { value: metaContent(doc, 'meta[name="application-name"]'), priority: 7, source: 'application-name' },
+        { value: metaContent(doc, 'meta[name="DC.publisher"]'), priority: 6, source: 'DC.publisher' },
+        { value: metaContent(doc, 'meta[name="dc.publisher"]'), priority: 6, source: 'DC.publisher' },
+        { value: metaContent(doc, 'meta[name="site_name"]'), priority: 5, source: 'site_name' },
+        { value: metaContent(doc, 'meta[name="apple-mobile-web-app-title"]'), priority: 4, source: 'apple-mobile-web-app-title' }
+    ];
+    const isValidSiteName = (v) => v.length >= 2 && v.length <= 60 && !/^https?:\/\//i.test(v) && !/^\d+$/.test(v);
+    // strong: og:site_name など明示的にサイト名を示すもの / weak: 発行者名など、サイト名と一致しないこともあるもの
+    const strongSiteName = pickBest(siteNameCandidates.filter(c => c.strong !== false && c.priority >= 7), isValidSiteName);
+    const weakSiteName = pickBest(siteNameCandidates.filter(c => c.strong === false || c.priority < 7), isValidSiteName);
+    const copyrightSiteName = siteNameFromCopyright(metaContent(doc, 'meta[name="copyright"]'))
+        || siteNameFromCopyright(elementText(doc, 'footer .copyright, footer .copy, .copyright, #copyright, footer small, footer address'));
+    const logoSiteName = logoText(doc);
+    const siteHints = [weakSiteName, copyrightSiteName, logoSiteName].filter(v => v && isValidSiteName(v));
+    let siteName = strongSiteName;
+
+    // ---- タイトル候補 ----
+    const documentTitle = elementText(doc, 'title');
+    const h1Text = elementText(doc, 'h1');
+    const titleCandidates = [
+        ...jsonLd.titles,
+        { value: metaContent(doc, 'meta[property="og:title"]'), priority: 9, source: 'og:title' },
+        { value: metaContent(doc, 'meta[name="og:title"]'), priority: 9, source: 'og:title' },
+        { value: metaContent(doc, 'meta[name="twitter:title"]'), priority: 8, source: 'twitter:title' },
+        { value: metaContent(doc, 'meta[property="twitter:title"]'), priority: 8, source: 'twitter:title' },
+        { value: metaContent(doc, 'meta[name="DC.title"]'), priority: 6, source: 'DC.title' },
+        { value: metaContent(doc, 'meta[name="dc.title"]'), priority: 6, source: 'DC.title' },
+        { value: metaContent(doc, 'meta[name="title"]'), priority: 6, source: 'meta title' },
+        { value: documentTitle, priority: 5, source: 'title' },
+        { value: elementText(doc, '.entry-title'), priority: 4, source: '.entry-title', fromDom: true },
+        { value: elementText(doc, '.article-title'), priority: 4, source: '.article-title', fromDom: true },
+        { value: elementText(doc, 'article h1'), priority: 4, source: 'article h1', fromDom: true },
+        { value: elementText(doc, 'main h1'), priority: 4, source: 'main h1', fromDom: true },
+        { value: h1Text, priority: 3, source: 'h1', fromDom: true },
+        { value: elementText(doc, '.page-title'), priority: 3, source: '.page-title', fromDom: true },
+        { value: elementText(doc, 'h2'), priority: 1, source: 'h2', fromDom: true }
+    ]
+        .filter(c => cleanText(c.value))
+        .sort((a, b) => b.priority - a.priority);
+
+    // 候補を優先順に評価し、サイト名を取り除いた後に意味のあるタイトルが残る最初のものを採用
+    // メタ情報・<title> を優先し、本文の見出し(h1 など)はそれらが全く無い場合にのみ使う
+    const metaCandidates = titleCandidates.filter(c => !c.fromDom);
+    const domCandidates = titleCandidates.filter(c => c.fromDom);
+    const isExactSiteName = (title) => siteName && normalizeForCompare(title) === normalizeForCompare(siteName);
+
+    let pageTitle = '';
+    let inferredSiteName = '';
+    let inferredKind = 'none';
+    const evaluate = (candidates) => {
+        for (const candidate of candidates) {
+            const value = cleanText(candidate.value);
+            if (candidate.fromDom && value.length > 150) continue; // 本文が混じった見出しは除外
+            const separated = separateTitleAndSite(value, siteName || weakSiteName, url, siteHints);
+            const title = separated.pageTitle;
+            if (!title) continue;
+            if (isRejectedTitle(title)) continue;
+            if (isExactSiteName(title)) continue; // og:title がサイト名だけ、などの場合は別候補を探す
+            pageTitle = title;
+            if (!siteName && separated.siteName) {
+                inferredSiteName = separated.siteName;
+                inferredKind = separated.kind;
+            }
+            return true;
+        }
+        return false;
+    };
+
+    if (!evaluate(metaCandidates) && metaCandidates.length === 0) {
+        evaluate(domCandidates);
+    }
+
+    // どの候補もサイト名と同一だった場合（トップページなど）は、そのままページタイトルとして扱う
+    if (!pageTitle) {
+        for (const candidate of titleCandidates) {
+            const value = cleanText(candidate.value);
+            if (!value || isRejectedTitle(value)) continue;
+            const segments = splitTitle(value);
+            pageTitle = segments[0] || value;
+            break;
+        }
+    }
+
+    // ---- サイト名の決定 ----
+    // 優先順: 明示的なサイト名 > タイトル中でドメイン/ヒントと一致した部分 > 発行者名などの弱い情報 > タイトルの位置から推定 > 著作権表記 > ロゴ > ホスト名
+    if (!siteName && inferredSiteName && (inferredKind === 'known' || inferredKind === 'domain')) siteName = inferredSiteName;
+    if (!siteName && weakSiteName) siteName = weakSiteName;
+    if (!siteName && inferredSiteName) siteName = inferredSiteName;
+    if (!siteName && documentTitle) {
+        const segments = splitTitle(documentTitle);
+        if (segments.length >= 2) {
+            const last = segments[segments.length - 1];
+            const first = segments[0];
+            siteName = matchesDomain(first, url) ? first : last;
+            if (isSameName(siteName, pageTitle)) siteName = '';
+        }
+    }
+    if (!siteName && copyrightSiteName && isValidSiteName(copyrightSiteName)) siteName = copyrightSiteName;
+    if (!siteName && logoSiteName && isValidSiteName(logoSiteName)) siteName = logoSiteName;
+    if (!siteName) siteName = hostName;
+
+    // 404 などのエラーページはタイトルを採用しない（手入力を促す）
+    if (pageTitle && isRejectedTitle(pageTitle)) pageTitle = '';
+
+    return { pageTitle: pageTitle || '', siteName: siteName || '' };
+}
+
+// Webサイト情報解析（抽出結果を引用形式にして表示）
 function parseWebsiteInfo(html, url) {
     try {
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(html, 'text/html');
-
-        // JSON-LD構造化データを抽出
-        const structuredData = extractStructuredData(doc);
-        let jsonLdTitle = null;
-        let jsonLdSiteName = null;
-
-        if (structuredData.jsonLd && structuredData.jsonLd.length > 0) {
-            for (const data of structuredData.jsonLd) {
-                // Article, NewsArticle, BlogPostingなど
-                if (data.headline) jsonLdTitle = data.headline;
-                if (data.name && !jsonLdTitle) jsonLdTitle = data.name;
-
-                // Publisherやサイト情報
-                if (data.publisher?.name) jsonLdSiteName = data.publisher.name;
-                if (data.author?.name && !jsonLdSiteName) jsonLdSiteName = data.author.name;
-                if (data['@type'] === 'WebSite' && data.name) jsonLdSiteName = data.name;
-            }
-        }
-
-        // 拡張されたタイトル抽出（優先順位順）
-        const titleSources = [
-            { value: jsonLdTitle, priority: 10, source: 'JSON-LD' },
-            { value: doc.querySelector('meta[property="og:title"]')?.getAttribute('content'), priority: 9, source: 'og:title' },
-            { value: doc.querySelector('meta[name="twitter:title"]')?.getAttribute('content'), priority: 8, source: 'twitter:title' },
-            { value: doc.querySelector('meta[property="article:title"]')?.getAttribute('content'), priority: 7, source: 'article:title' },
-            { value: doc.querySelector('meta[name="DC.title"]')?.getAttribute('content'), priority: 6, source: 'DC.title' },
-            { value: doc.querySelector('h1')?.textContent?.trim(), priority: 5, source: 'h1' },
-            { value: doc.querySelector('.article-title')?.textContent?.trim(), priority: 5, source: '.article-title' },
-            { value: doc.querySelector('.entry-title')?.textContent?.trim(), priority: 5, source: '.entry-title' },
-            { value: doc.querySelector('.page-title')?.textContent?.trim(), priority: 4, source: '.page-title' },
-            { value: doc.querySelector('title')?.textContent?.trim(), priority: 3, source: 'title' }
-        ];
-
-        // 拡張されたサイト名抽出（優先順位順）
-        const siteNameSources = [
-            { value: jsonLdSiteName, priority: 10, source: 'JSON-LD' },
-            { value: doc.querySelector('meta[property="og:site_name"]')?.getAttribute('content'), priority: 9, source: 'og:site_name' },
-            { value: doc.querySelector('meta[property="article:publisher"]')?.getAttribute('content'), priority: 8, source: 'article:publisher' },
-            { value: doc.querySelector('meta[name="application-name"]')?.getAttribute('content'), priority: 7, source: 'application-name' },
-            { value: doc.querySelector('meta[name="DC.publisher"]')?.getAttribute('content'), priority: 6, source: 'DC.publisher' },
-            { value: doc.querySelector('meta[name="site_name"]')?.getAttribute('content'), priority: 5, source: 'site_name' },
-            { value: doc.querySelector('.site-title')?.textContent?.trim(), priority: 4, source: '.site-title' },
-            { value: doc.querySelector('.site-name')?.textContent?.trim(), priority: 4, source: '.site-name' },
-            { value: doc.querySelector('.brand')?.textContent?.trim(), priority: 3, source: '.brand' },
-            { value: doc.querySelector('header .logo')?.textContent?.trim(), priority: 3, source: 'header .logo' }
-        ];
-
-        // 最適なタイトルを選択（信頼度スコアリング）
-        let bestTitle = null;
-        let bestTitleScore = -100;
-
-        for (const source of titleSources) {
-            if (!source.value) continue;
-
-            const title = source.value;
-            let score = source.priority;
-            
-            // お知らせやプライバシー関連のタイトルにペナルティを課す
-            const rejectPatterns = ['お知らせ', '欧州経済領域', 'EEA', 'Cookie', 'クッキー', 'プライバシー'];
-            if (rejectPatterns.some(pattern => title.includes(pattern))) {
-                score -= 10; // Apply a heavy penalty
-            }
-
-            // 品質による追加スコア
-            if (title.length > 10 && title.length < 150) score += 3;
-            if (!title.includes('404') && !title.includes('Error') && !title.includes('Page Not Found')) score += 2;
-            if (!/^\s*$/.test(title)) score += 1;
-
-            if (score > bestTitleScore) {
-                bestTitleScore = score;
-                bestTitle = title;
-            }
-        }
-
-        // 最適なサイト名を選択（信頼度スコアリング）
-        let bestSiteName = null;
-        let bestSiteScore = 0;
-
-        for (const source of siteNameSources) {
-            if (!source.value) continue;
-
-            const name = source.value;
-            let score = source.priority;
-
-            // 品質による追加スコア
-            if (name.length > 2 && name.length < 50) score += 2;
-            if (!/\d{4,}/.test(name)) score += 1; // 長い数字列を含まない
-
-            if (score > bestSiteScore) {
-                bestSiteScore = score;
-                bestSiteName = name;
-            }
-        }
-
-        // タイトルからサイト名を分離（"ページタイトル | サイト名" 形式の処理）
-        let finalPageTitle = bestTitle || 'ページタイトル不明';
-        let finalSiteName = bestSiteName || getDomainName(url);
-
-        if (finalPageTitle && !bestSiteName) {
-            const separators = [' | ', ' - ', ' – ', ' — ', ' :: ', ' » '];
-            for (const sep of separators) {
-                if (finalPageTitle.includes(sep)) {
-                    const parts = finalPageTitle.split(sep);
-                    if (parts.length === 2) {
-                        // 通常は "ページタイトル | サイト名" の形式
-                        finalPageTitle = parts[0].trim();
-                        finalSiteName = parts[1].trim();
-                        break;
-                    } else if (parts.length > 2) {
-                        // "サイト名 | カテゴリ | ページタイトル" のような場合は最後を使用
-                        finalPageTitle = parts[parts.length - 1].trim();
-                        finalSiteName = parts[0].trim();
-                        break;
-                    }
-                }
-            }
-        } else if (finalPageTitle && bestSiteName) {
-            // タイトルにサイト名が含まれている場合は削除
-            const separators = [' | ', ' - ', ' – ', ' — ', ' :: ', ' » '];
-            for (const sep of separators) {
-                if (finalPageTitle.includes(sep + finalSiteName)) {
-                    finalPageTitle = finalPageTitle.replace(sep + finalSiteName, '').trim();
-                    break;
-                } else if (finalPageTitle.includes(finalSiteName + sep)) {
-                    finalPageTitle = finalPageTitle.replace(finalSiteName + sep, '').trim();
-                    break;
-                }
-            }
-        }
-
+        const { pageTitle, siteName } = analyzeWebsiteHtml(html, url);
+        const finalPageTitle = pageTitle || 'ページタイトル不明';
+        const finalSiteName = siteName || getDomainName(url);
         const currentDate = getCurrentDateString();
         generateWebsiteCitation(finalPageTitle, finalSiteName, url, currentDate);
     } catch (error) {
@@ -1431,14 +1784,7 @@ function showManualWebsiteForm(url) {
 
 // ドメイン名から推測されるサイト名を取得
 function getDomainName(url) {
-    try {
-        const domain = new URL(url).hostname;
-        const cleanDomain = domain.replace(/^www\./, '');
-        const siteName = cleanDomain.split('.')[0];
-        return siteName.charAt(0).toUpperCase() + siteName.slice(1);
-    } catch {
-        return '';
-    }
+    return getHostName(url);
 }
 
 // 現在の日付を取得
