@@ -149,8 +149,6 @@ a { color: var(--blue-dark); }
 .panel-head h2, .output-head h2, .reflist-head h2, .rules h2 {
     font-size: 17px;
     margin: 0;
-    padding-left: 10px;
-    border-left: 4px solid var(--blue);
     line-height: 1.4;
 }
 .panel-head p { margin: 8px 0 0; color: var(--ink-2); font-size: 13.5px; }
