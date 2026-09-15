@@ -1,0 +1,13 @@
+{
+  "name": "reference-supporter",
+  "version": "2.0.0",
+  "private": true,
+  "description": "書籍・論文・Webサイトの参考文献を自動生成する静的Webアプリ",
+  "scripts": {
+    "test": "node tests/extract.test.js",
+    "start": "python3 -m http.server 8765"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0"
+  }
+}

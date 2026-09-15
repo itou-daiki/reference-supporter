@@ -3,474 +3,215 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
     <title>引用参考文献作成ツール</title>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📚</text></svg>">
+    <meta name="description" content="書籍・論文・Webサイトの参考文献を、ISBN・DOI・URLから自動で取得して統一形式に整えるツール">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23b5472d'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='white' font-family='serif' font-weight='700'>“</text></svg>">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Shippori+Mincho+B1:wght@600;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
 </head>
 <body>
-    <!-- メインコンテンツ -->
-    <div class="main-content">
-        <div class="container">
-            <header class="header">
-                <h1><i class="fas fa-quote-left"></i> 引用参考文献作成ツール</h1>
-                <p class="subtitle">書籍、論文、Webサイトの引用文献を自動生成</p>
-                <p class="author">Created by Dit-Lab.(Daiki ITO)</p>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5a2.5 2.5 0 0 0 0 5H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 4.5v17A2.5 2.5 0 0 0 6.5 24" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+        <symbol id="i-paper" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 2v6h6M8 13h8M8 17h8M8 9h2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+        <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2.5 12h19M12 2.5c3 3.2 3 15.8 0 19M12 2.5c-3 3.2-3 15.8 0 19" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.8-3.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+        <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 15V5a2 2 0 0 1 2-2h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v6M12 7.5v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    </svg>
 
-                <div class="description">
-                    <h3><i class="fas fa-lightbulb"></i> 引用参考文献の必要性</h3>
-                    <p>学術論文やレポートでは、他者の著作物を参照した際に適切な引用・参考文献の記載が必須です。これは著作権の尊重、研究の透明性確保、読者への情報提供という重要な役割を果たします。このツールを使用することで、正確で統一された形式の引用文献を簡単に作成できます。</p>
-                </div>
+    <header class="topbar">
+        <a class="brand" href="./">
+            <span class="brand-mark" aria-hidden="true">“</span>
+            <span class="brand-text">引用参考文献作成ツール</span>
+        </a>
+        <span class="brand-by">Dit-Lab.（Daiki ITO）</span>
+    </header>
 
-                <details class="protocol-section">
-                    <summary><i class="fas fa-book-open"></i> 引用形式のルール（クリックで開く）</summary>
-                    <div class="protocol-content">
-                        <p><strong>書籍:</strong><br>
-                        著者名 (発行年), 書名, 出版社<br>
-                        [例]　めじろん太郎(2014), 大分県の鳥類, 日田出版</p>
-                        
-                        <p><strong>論文:</strong><br>
-                        著者名：タイトル, 雑誌名, 巻数(号数) , ページ (発表年)<br>
-                        [例]　豆田町子： 大分川の水質, 水の友, 50(10), pp.45-50 (2016)</p>
-                        
-                        <p><strong>Webサイト:</strong><br>
-                        ページタイトル, サイト名, URL（アクセス年月日）<br>
-                        [例]　日田高校の概要, 大分県立日田高等学校, http://kou.oita-ed.jp/hita/ (2020.7.27)</p>
+    <main class="page">
+        <section class="hero">
+            <p class="eyebrow">レポート・論文の参考文献を、統一した形式で。</p>
+            <h1>ISBN・DOI・URL を貼るだけで<br>参考文献の一行ができあがる。</h1>
+            <p class="lead">書籍は ISBN や書名から、論文は DOI や J-STAGE の URL から、Web ページは URL から情報を取り込みます。取り込んだ内容はその場で直せて、複数の文献はリストにまとめてコピーできます。</p>
+        </section>
+
+        <nav class="source-switch" aria-label="文献の種類">
+            <button class="source-btn is-active" data-source="book" type="button" aria-pressed="true">
+                <svg class="icon"><use href="#i-book"/></svg>
+                <span class="source-label">書籍</span>
+                <span class="source-hint">ISBN・書名から検索</span>
+            </button>
+            <button class="source-btn" data-source="paper" type="button" aria-pressed="false">
+                <svg class="icon"><use href="#i-paper"/></svg>
+                <span class="source-label">論文</span>
+                <span class="source-hint">DOI・J-STAGE の URL</span>
+            </button>
+            <button class="source-btn" data-source="website" type="button" aria-pressed="false">
+                <svg class="icon"><use href="#i-globe"/></svg>
+                <span class="source-label">Webサイト</span>
+                <span class="source-hint">ページの URL</span>
+            </button>
+        </nav>
+
+        <div class="workspace">
+            <div class="work-main">
+                <!-- 書籍 -->
+                <section class="panel is-active" id="panel-book" data-panel="book">
+                    <div class="panel-head">
+                        <h2>書籍を探す</h2>
+                        <p>ISBN（ハイフンあり・なし）または書名を入力してください。</p>
                     </div>
-                </details>
-            </header>
+                    <form class="fetch-row" id="book-form" autocomplete="off">
+                        <label class="sr-only" for="book-query">ISBN または書名</label>
+                        <input id="book-query" type="text" inputmode="search" placeholder="例: 978-4-297-10033-9 または Docker/Kubernetes実践コンテナ開発入門" enterkeyhint="search">
+                        <button class="btn btn-primary" id="book-search-btn" type="submit">
+                            <svg class="icon"><use href="#i-search"/></svg><span>検索</span>
+                        </button>
+                    </form>
+                    <div class="notice" id="book-notice" hidden></div>
+                    <ol class="results" id="book-results" hidden></ol>
 
-            <div class="tab-container">
-                <div class="tabs">
-                    <button class="tab-button active" data-tab="book">
-                        <i class="fas fa-book"></i>
-                        書籍
-                    </button>
-                    <button class="tab-button" data-tab="paper">
-                        <i class="fas fa-file-alt"></i>
-                        論文
-                    </button>
-                    <button class="tab-button" data-tab="website">
-                        <i class="fas fa-globe"></i>
-                        Webサイト
-                    </button>
-                </div>
+                    <div class="fields" id="book-fields">
+                        <div class="field-grid">
+                            <label class="field"><span class="field-label">著者名 <em>必須</em></span><input id="book-authors" type="text" placeholder="例: 山田明憲"><small>複数の著者は「・」で区切ります</small></label>
+                            <label class="field"><span class="field-label">書名 <em>必須</em></span><input id="book-title" type="text" placeholder="例: Docker/Kubernetes実践コンテナ開発入門"></label>
+                            <label class="field"><span class="field-label">出版社 <em>必須</em></span><input id="book-publisher" type="text" placeholder="例: 技術評論社"></label>
+                            <label class="field field-narrow"><span class="field-label">発行年 <em>必須</em></span><input id="book-year" type="text" inputmode="numeric" placeholder="例: 2018"></label>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 論文 -->
+                <section class="panel" id="panel-paper" data-panel="paper">
+                    <div class="panel-head">
+                        <h2>論文を取り込む</h2>
+                        <p>DOI（例: 10.15077/jjet.43041）、DOI を含む URL、J-STAGE や学術誌の記事 URL のいずれでも構いません。</p>
+                    </div>
+                    <form class="fetch-row" id="paper-form" autocomplete="off">
+                        <label class="sr-only" for="paper-query">DOI または URL</label>
+                        <input id="paper-query" type="text" inputmode="url" placeholder="例: https://www.jstage.jst.go.jp/article/jjet/44/1/44_43041/_article/-char/ja/" enterkeyhint="go">
+                        <button class="btn btn-primary" id="paper-fetch-btn" type="submit">
+                            <svg class="icon"><use href="#i-arrow"/></svg><span>取り込む</span>
+                        </button>
+                    </form>
+                    <div class="notice" id="paper-notice" hidden></div>
+
+                    <div class="fields" id="paper-fields">
+                        <div class="field-grid">
+                            <label class="field"><span class="field-label">著者名 <em>必須</em></span><input id="paper-authors" type="text" placeholder="例: 豆田町子"><small>複数の著者は「・」で区切ります</small></label>
+                            <label class="field field-wide"><span class="field-label">論文タイトル <em>必須</em></span><input id="paper-title" type="text" placeholder="例: 大分川の水質"></label>
+                            <label class="field"><span class="field-label">雑誌名 <em>必須</em></span><input id="paper-journal" type="text" placeholder="例: 水の友"></label>
+                            <label class="field field-narrow"><span class="field-label">巻</span><input id="paper-volume" type="text" inputmode="numeric" placeholder="50"></label>
+                            <label class="field field-narrow"><span class="field-label">号</span><input id="paper-issue" type="text" inputmode="numeric" placeholder="10"></label>
+                            <label class="field field-narrow"><span class="field-label">ページ</span><input id="paper-pages" type="text" placeholder="45-50"><small>「pp.」は自動で付きます</small></label>
+                            <label class="field field-narrow"><span class="field-label">発表年 <em>必須</em></span><input id="paper-year" type="text" inputmode="numeric" placeholder="2016"></label>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Webサイト -->
+                <section class="panel" id="panel-website" data-panel="website">
+                    <div class="panel-head">
+                        <h2>Web ページを取り込む</h2>
+                        <p>ページの URL を入力すると、ページタイトルとサイト名を取得します。閲覧日は今日の日付が入ります。</p>
+                    </div>
+                    <form class="fetch-row" id="web-form" autocomplete="off">
+                        <label class="sr-only" for="web-query">ページの URL</label>
+                        <input id="web-query" type="url" inputmode="url" placeholder="例: https://kou.oita-ed.jp/hita/" enterkeyhint="go">
+                        <button class="btn btn-primary" id="web-fetch-btn" type="submit">
+                            <svg class="icon"><use href="#i-arrow"/></svg><span>取り込む</span>
+                        </button>
+                    </form>
+                    <div class="notice" id="web-notice" hidden></div>
+
+                    <div class="fields" id="web-fields">
+                        <div class="field-grid">
+                            <label class="field field-wide"><span class="field-label">ページタイトル <em>必須</em></span><input id="web-title" type="text" placeholder="例: 日田高校の概要"></label>
+                            <label class="field"><span class="field-label">サイト名 <em>必須</em></span><input id="web-site" type="text" placeholder="例: 大分県立日田高等学校"></label>
+                            <label class="field field-wide"><span class="field-label">URL <em>必須</em></span><input id="web-url" type="url" placeholder="例: https://kou.oita-ed.jp/hita/"></label>
+                            <label class="field field-narrow"><span class="field-label">閲覧年月日 <em>必須</em></span><input id="web-date" type="text" placeholder="例: 2026.09.15"></label>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 出力 -->
+                <section class="output" aria-live="polite">
+                    <div class="output-head">
+                        <h2>できあがった参考文献</h2>
+                        <span class="output-note" id="output-note">項目を入力すると、ここに表示されます</span>
+                    </div>
+                    <div class="citation" id="citation-preview" tabindex="0"><span class="placeholder">まだ項目が入力されていません</span></div>
+                    <div class="output-actions">
+                        <button class="btn btn-primary" id="copy-btn" type="button" disabled>
+                            <svg class="icon"><use href="#i-copy"/></svg><span>コピー</span>
+                        </button>
+                        <button class="btn btn-secondary" id="add-btn" type="button" disabled>
+                            <svg class="icon"><use href="#i-plus"/></svg><span>リストに追加</span>
+                        </button>
+                        <button class="btn btn-ghost" id="reset-btn" type="button">入力をクリア</button>
+                    </div>
+                </section>
             </div>
 
-            <!-- 書籍タブ -->
-            <div id="book-tab" class="tab-content active">
-                <div class="input-method-tabs">
-                    <button class="method-tab active" data-method="book-search">
-                        <i class="fas fa-search"></i> 自動検索
-                    </button>
-                    <button class="method-tab" data-method="book-manual">
-                        <i class="fas fa-edit"></i> 手動入力
-                    </button>
-                </div>
-
-                <!-- 自動検索 -->
-                <div id="book-search-input" class="input-method-content active">
-                    <div class="search-section">
-                        <h2><i class="fas fa-search"></i> 書籍検索</h2>
-                        <div class="search-form">
-                            <div class="input-group">
-                                <select id="search-type">
-                                    <option value="title">タイトル検索</option>
-                                    <option value="isbn">ISBN検索</option>
-                                </select>
-                                <input type="text" id="book-search" placeholder="書籍タイトルまたはISBNを入力">
-                                <button id="search-button" class="btn-primary">
-                                    <i class="fas fa-search"></i>
-                                </button>
-                            </div>
-                        </div>
-                        <div id="search-results" class="search-results"></div>
-                        <div id="loading" class="loading hidden">
-                            <i class="fas fa-spinner fa-spin"></i> 検索中...
-                        </div>
-                        
-                        <!-- 手動入力フォーム（自動検索後に表示） -->
-                        <div id="book-edit-form" class="edit-form-section hidden">
-                            <h3><i class="fas fa-edit"></i> 検索結果を確認・編集</h3>
-                            <p class="help-text">自動検索された情報を確認し、必要に応じて修正してください。</p>
-                            
-                            <div class="form-grid">
-                                <div class="form-group">
-                                    <label for="book-edit-authors">著者名: <span class="required">*</span></label>
-                                    <input type="text" id="book-edit-authors" placeholder="例: 田中太郎">
-                                    <small class="field-help">複数著者の場合は「・」（中点）で区切ってください</small>
-                                </div>
-                                <div class="form-group">
-                                    <label for="book-edit-title">書籍タイトル: <span class="required">*</span></label>
-                                    <input type="text" id="book-edit-title" placeholder="例: Pythonプログラミング入門">
-                                </div>
-                                <div class="form-group">
-                                    <label for="book-edit-publisher">出版社: <span class="required">*</span></label>
-                                    <input type="text" id="book-edit-publisher" placeholder="例: 技術評論社">
-                                </div>
-                                <div class="form-group">
-                                    <label for="book-edit-year">発行年: <span class="required">*</span></label>
-                                    <input type="text" id="book-edit-year" placeholder="例: 2023">
-                                </div>
-                            </div>
-                            
-                            <div class="form-actions">
-                                <button id="generate-book-edit-citation" class="btn-primary">
-                                    <i class="fas fa-quote-right"></i> 引用文献を生成
-                                </button>
-                                <button id="clear-book-edit" class="btn-secondary">
-                                    <i class="fas fa-eraser"></i> クリア
-                                </button>
-                            </div>
-                        </div>
+            <!-- 参考文献リスト -->
+            <aside class="work-side">
+                <section class="reflist">
+                    <div class="reflist-head">
+                        <h2>参考文献リスト</h2>
+                        <span class="count" id="ref-count">0 件</span>
                     </div>
-                </div>
-
-                <!-- 手動入力 -->
-                <div id="book-manual-input" class="input-method-content">
-                    <div class="manual-input-section">
-                        <h2><i class="fas fa-edit"></i> 書籍情報を手動入力</h2>
-                        <p class="help-text">書籍の各要素を入力して引用文献を作成します。</p>
-                        
-                        <div class="form-grid">
-                            <div class="form-group">
-                                <label for="book-manual-authors">著者名: <span class="required">*</span></label>
-                                <input type="text" id="book-manual-authors" placeholder="例: 田中太郎">
-                                <small class="field-help">複数著者の場合は「・」（中点）で区切ってください</small>
-                            </div>
-                            <div class="form-group">
-                                <label for="book-manual-title">書籍タイトル: <span class="required">*</span></label>
-                                <input type="text" id="book-manual-title" placeholder="例: Pythonプログラミング入門">
-                            </div>
-                            <div class="form-group">
-                                <label for="book-manual-publisher">出版社: <span class="required">*</span></label>
-                                <input type="text" id="book-manual-publisher" placeholder="例: 技術評論社">
-                            </div>
-                            <div class="form-group">
-                                <label for="book-manual-year">発行年: <span class="required">*</span></label>
-                                <input type="text" id="book-manual-year" placeholder="例: 2023">
-                            </div>
-                        </div>
-                        
-                        <div class="form-actions">
-                            <button id="generate-book-manual-citation" class="btn-primary">
-                                <i class="fas fa-quote-right"></i> 引用文献を生成
-                            </button>
-                            <button id="clear-book-manual" class="btn-secondary">
-                                <i class="fas fa-eraser"></i> クリア
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 論文タブ -->
-            <div id="paper-tab" class="tab-content">
-                <div class="paper-input-section">
-                    <h2><i class="fas fa-file-alt"></i> 論文情報抽出</h2>
-                    
-                    <!-- 入力方法選択 -->
-                    <div class="input-method-tabs">
-                        <button class="method-tab active" data-method="jstage">
-                            <i class="fas fa-link"></i> J-STAGE URL
+                    <p class="reflist-help">作成した文献を集めて、まとめてコピーできます。このブラウザに保存されます。</p>
+                    <ol class="reflist-items" id="ref-list"></ol>
+                    <p class="reflist-empty" id="ref-empty">まだ追加された文献はありません。</p>
+                    <div class="reflist-actions">
+                        <button class="btn btn-secondary" id="copy-all-btn" type="button" disabled>
+                            <svg class="icon"><use href="#i-copy"/></svg><span>すべてコピー</span>
                         </button>
-                        <button class="method-tab" data-method="doi">
-                            <i class="fas fa-fingerprint"></i> DOI
-                        </button>
-                        <button class="method-tab" data-method="url-doi">
-                            <i class="fas fa-globe"></i> URL (DOI含む)
-                        </button>
-                        <button class="method-tab" data-method="paper-manual">
-                            <i class="fas fa-edit"></i> 手動入力
-                        </button>
+                        <button class="btn btn-ghost" id="clear-list-btn" type="button" disabled>すべて削除</button>
                     </div>
-                    
-                    <!-- J-STAGE URL入力 -->
-                    <div id="jstage-input" class="input-method-content active">
-                        <div class="input-group">
-                            <input type="url" id="jstage-url" placeholder="J-STAGEのURLを入力してください">
-                            <button id="extract-paper" class="btn-primary">
-                                <i class="fas fa-extract"></i> 抽出
-                            </button>
-                        </div>
-                        <div class="input-help">
-                            例: https://www.jstage.jst.go.jp/article/journal/volume_issue/article_id
-                        </div>
-                    </div>
-                    
-                    <!-- DOI入力 -->
-                    <div id="doi-input" class="input-method-content">
-                        <div class="input-group">
-                            <input type="text" id="doi-text" placeholder="DOIを入力してください（例: 10.1000/182）">
-                            <button id="extract-doi" class="btn-primary">
-                                <i class="fas fa-search"></i> 検索
-                            </button>
-                        </div>
-                        <div class="input-help">
-                            DOI（Digital Object Identifier）から論文情報を自動取得します
-                        </div>
-                    </div>
-                    
-                    <!-- URL (DOI含む)入力 -->
-                    <div id="url-doi-input" class="input-method-content">
-                        <div class="input-group">
-                            <input type="url" id="url-doi-text" placeholder="論文のURLを入力してください">
-                            <button id="extract-url-doi" class="btn-primary">
-                                <i class="fas fa-extract"></i> 抽出
-                            </button>
-                        </div>
-                        <div class="input-help">
-                            PubMed、arXiv、その他の学術サイトのURLからDOIを自動検出して論文情報を取得します
-                        </div>
-                    </div>
-                    
-                    <!-- 手動入力 -->
-                    <div id="paper-manual-input" class="input-method-content">
-                        <div class="manual-input-section">
-                            <h2><i class="fas fa-edit"></i> 論文情報を手動入力</h2>
-                            <p class="help-text">論文の各要素を入力して引用文献を作成します。</p>
-                            
-                            <div class="form-grid">
-                                <div class="form-group">
-                                    <label for="paper-manual-authors">著者名: <span class="required">*</span></label>
-                                    <input type="text" id="paper-manual-authors" placeholder="例: 田中太郎">
-                                    <small class="field-help">複数著者の場合は「・」（中点）で区切ってください</small>
-                                </div>
-                                <div class="form-group">
-                                    <label for="paper-manual-title">論文タイトル: <span class="required">*</span></label>
-                                    <input type="text" id="paper-manual-title" placeholder="例: 機械学習における新しいアプローチ">
-                                </div>
-                                <div class="form-group">
-                                    <label for="paper-manual-journal">雑誌名: <span class="required">*</span></label>
-                                    <input type="text" id="paper-manual-journal" placeholder="例: 情報処理学会論文誌">
-                                </div>
-                                <div class="form-group">
-                                    <label for="paper-manual-volume">巻数:</label>
-                                    <input type="text" id="paper-manual-volume" placeholder="例: 50">
-                                </div>
-                                <div class="form-group">
-                                    <label for="paper-manual-issue">号数:</label>
-                                    <input type="text" id="paper-manual-issue" placeholder="例: 10">
-                                </div>
-                                <div class="form-group">
-                                    <label for="paper-manual-pages">ページ:</label>
-                                    <input type="text" id="paper-manual-pages" placeholder="例: 45-50">
-                                    <small class="field-help">「pp.」は自動で追加されます</small>
-                                </div>
-                                <div class="form-group">
-                                    <label for="paper-manual-year">発表年: <span class="required">*</span></label>
-                                    <input type="text" id="paper-manual-year" placeholder="例: 2023">
-                                </div>
-                            </div>
-                            
-                            <div class="form-actions">
-                                <button id="generate-paper-manual-citation" class="btn-primary">
-                                    <i class="fas fa-quote-right"></i> 引用文献を生成
-                                </button>
-                                <button id="clear-paper-manual" class="btn-secondary">
-                                    <i class="fas fa-eraser"></i> クリア
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div id="paper-loading" class="loading hidden">
-                        <i class="fas fa-spinner fa-spin"></i> 抽出中...
-                    </div>
-                    
-                    <!-- 手動入力フォーム（自動抽出後に表示） -->
-                    <div id="paper-edit-form" class="edit-form-section hidden">
-                        <h3><i class="fas fa-edit"></i> 抽出結果を確認・編集</h3>
-                        <p class="help-text">自動抽出された情報を確認し、必要に応じて修正してください。</p>
-                        
-                        <div class="form-grid">
-                            <div class="form-group">
-                                <label for="paper-edit-authors">著者名: <span class="required">*</span></label>
-                                <input type="text" id="paper-edit-authors" placeholder="例: 田中太郎">
-                                <small class="field-help">複数著者の場合は「・」（中点）で区切ってください</small>
-                            </div>
-                            <div class="form-group">
-                                <label for="paper-edit-title">論文タイトル: <span class="required">*</span></label>
-                                <input type="text" id="paper-edit-title" placeholder="例: 機械学習における新しいアプローチ">
-                            </div>
-                            <div class="form-group">
-                                <label for="paper-edit-journal">雑誌名: <span class="required">*</span></label>
-                                <input type="text" id="paper-edit-journal" placeholder="例: 情報処理学会論文誌">
-                            </div>
-                            <div class="form-group">
-                                <label for="paper-edit-volume">巻数:</label>
-                                <input type="text" id="paper-edit-volume" placeholder="例: 50">
-                            </div>
-                            <div class="form-group">
-                                <label for="paper-edit-issue">号数:</label>
-                                <input type="text" id="paper-edit-issue" placeholder="例: 10">
-                            </div>
-                            <div class="form-group">
-                                <label for="paper-edit-pages">ページ:</label>
-                                <input type="text" id="paper-edit-pages" placeholder="例: 45-50">
-                                <small class="field-help">「pp.」は自動で追加されます</small>
-                            </div>
-                            <div class="form-group">
-                                <label for="paper-edit-year">発表年: <span class="required">*</span></label>
-                                <input type="text" id="paper-edit-year" placeholder="例: 2023">
-                            </div>
-                        </div>
-                        
-                        <div class="form-actions">
-                            <button id="generate-paper-edit-citation" class="btn-primary">
-                                <i class="fas fa-quote-right"></i> 引用文献を生成
-                            </button>
-                            <button id="clear-paper-edit" class="btn-secondary">
-                                <i class="fas fa-eraser"></i> クリア
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Webサイトタブ -->
-            <div id="website-tab" class="tab-content">
-                <div class="input-method-tabs">
-                    <button class="method-tab active" data-method="website-auto">
-                        <i class="fas fa-link"></i> 自動抽出
-                    </button>
-                    <button class="method-tab" data-method="website-manual">
-                        <i class="fas fa-edit"></i> 手動入力
-                    </button>
-                </div>
-
-                <!-- 自動抽出 -->
-                <div id="website-auto-input" class="input-method-content active">
-                    <div class="url-section">
-                        <h2><i class="fas fa-link"></i> WebサイトURL入力</h2>
-                        <div class="input-group">
-                            <input type="url" id="website-url" placeholder="WebサイトのURLを入力してください">
-                            <button id="extract-website" class="btn-primary">
-                                <i class="fas fa-extract"></i> 抽出
-                            </button>
-                        </div>
-                        <div id="website-loading" class="loading hidden">
-                            <i class="fas fa-spinner fa-spin"></i> 抽出中...
-                        </div>
-                        
-                        <!-- 手動入力フォーム（自動抽出後に表示） -->
-                        <div id="website-edit-form" class="edit-form-section hidden">
-                            <h3><i class="fas fa-edit"></i> 抽出結果を確認・編集</h3>
-                            <p class="help-text">自動抽出された情報を確認し、必要に応じて修正してください。</p>
-                            
-                            <div class="form-grid">
-                                <div class="form-group">
-                                    <label for="website-edit-title">ページタイトル: <span class="required">*</span></label>
-                                    <input type="text" id="website-edit-title" placeholder="例: プログラミング学習の基礎">
-                                </div>
-                                <div class="form-group">
-                                    <label for="website-edit-site">サイト名: <span class="required">*</span></label>
-                                    <input type="text" id="website-edit-site" placeholder="例: 技術情報サイト">
-                                </div>
-                                <div class="form-group">
-                                    <label for="website-edit-url">URL: <span class="required">*</span></label>
-                                    <input type="url" id="website-edit-url" placeholder="例: https://example.com/article">
-                                </div>
-                                <div class="form-group">
-                                    <label for="website-edit-date">閲覧年月日: <span class="required">*</span></label>
-                                    <input type="text" id="website-edit-date" placeholder="例: 2023.12.15" readonly>
-                                    <small class="field-help">本日の日付が自動入力されます</small>
-                                </div>
-                            </div>
-                            
-                            <div class="form-actions">
-                                <button id="generate-website-edit-citation" class="btn-primary">
-                                    <i class="fas fa-quote-right"></i> 引用文献を生成
-                                </button>
-                                <button id="clear-website-edit" class="btn-secondary">
-                                    <i class="fas fa-eraser"></i> クリア
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 手動入力 -->
-                <div id="website-manual-input" class="input-method-content">
-                    <div class="manual-input-section">
-                        <h2><i class="fas fa-edit"></i> Webサイト情報を手動入力</h2>
-                        <p class="help-text">Webサイトの各要素を入力して引用文献を作成します。</p>
-                        
-                        <div class="form-grid">
-                            <div class="form-group">
-                                <label for="website-manual-title">ページタイトル: <span class="required">*</span></label>
-                                <input type="text" id="website-manual-title" placeholder="例: プログラミング学習の基礎">
-                            </div>
-                            <div class="form-group">
-                                <label for="website-manual-site">サイト名: <span class="required">*</span></label>
-                                <input type="text" id="website-manual-site" placeholder="例: 技術情報サイト">
-                            </div>
-                            <div class="form-group">
-                                <label for="website-manual-url">URL: <span class="required">*</span></label>
-                                <input type="url" id="website-manual-url" placeholder="例: https://example.com/article">
-                            </div>
-                            <div class="form-group">
-                                <label for="website-manual-date">閲覧年月日: <span class="required">*</span></label>
-                                <input type="text" id="website-manual-date" placeholder="例: 2023.12.15" readonly>
-                                <small class="field-help">本日の日付が自動入力されます</small>
-                            </div>
-                        </div>
-                        
-                        <div class="form-actions">
-                            <button id="generate-website-manual-citation" class="btn-primary">
-                                <i class="fas fa-quote-right"></i> 引用文献を生成
-                            </button>
-                            <button id="clear-website-manual" class="btn-secondary">
-                                <i class="fas fa-eraser"></i> クリア
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 結果表示 -->
-            <div id="result-section" class="result-section hidden">
-                <h2><i class="fas fa-clipboard-list"></i> 生成された引用文献</h2>
-                <div class="result-container">
-                    <div id="citation-result" class="citation-result"></div>
-                    <div class="citation-actions">
-                        <button id="edit-button" class="btn-edit">
-                            <i class="fas fa-edit"></i> 編集
-                        </button>
-                        <button id="copy-button" class="btn-secondary">
-                            <i class="fas fa-copy"></i> コピー
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 編集フォーム -->
-            <div id="edit-section" class="edit-section hidden">
-                <h2><i class="fas fa-edit"></i> 引用文献を編集</h2>
-                <div class="edit-container">
-                    <textarea id="citation-edit" class="citation-edit" rows="4" placeholder="引用文献を編集してください"></textarea>
-                    <div class="edit-actions">
-                        <button id="save-edit" class="btn-primary">
-                            <i class="fas fa-save"></i> 保存
-                        </button>
-                        <button id="cancel-edit" class="btn-secondary">
-                            <i class="fas fa-times"></i> キャンセル
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- エラー表示 -->
-            <div id="error-section" class="error-section hidden">
-                <div class="error-message">
-                    <i class="fas fa-exclamation-triangle"></i>
-                    <span id="error-text"></span>
-                </div>
-            </div>
+                </section>
+            </aside>
         </div>
-    </div>
-    
+
+        <section class="rules">
+            <h2>この形式で出力します</h2>
+            <div class="rule-grid">
+                <div class="rule">
+                    <h3><svg class="icon"><use href="#i-book"/></svg>書籍</h3>
+                    <code>著者名(発行年), 書名, 出版社</code>
+                    <p>めじろん太郎(2014), 大分県の鳥類, 日田出版</p>
+                </div>
+                <div class="rule">
+                    <h3><svg class="icon"><use href="#i-paper"/></svg>論文</h3>
+                    <code>著者名：タイトル, 雑誌名, 巻(号), pp.ページ (発表年)</code>
+                    <p>豆田町子：大分川の水質, 水の友, 50(10), pp.45-50 (2016)</p>
+                </div>
+                <div class="rule">
+                    <h3><svg class="icon"><use href="#i-globe"/></svg>Webサイト</h3>
+                    <code>ページタイトル, サイト名, URL (閲覧年月日)</code>
+                    <p>日田高校の概要, 大分県立日田高等学校, https://kou.oita-ed.jp/hita/ (2020.07.27)</p>
+                </div>
+            </div>
+            <details class="about">
+                <summary>なぜ参考文献が必要なのか</summary>
+                <p>レポートや論文で他の人の著作物を参照したときは、出典を明記します。著作権を尊重し、研究の透明性を保ち、読者が元の情報にたどり着けるようにするためです。このツールは、その記載を正確で統一された形式にそろえる手助けをします。</p>
+                <p>自動取得した内容は、必ず元のページや書籍で確認してください。取得元によっては表記が異なることがあります。</p>
+            </details>
+        </section>
+    </main>
+
+    <footer class="footer">
+        <span>引用参考文献作成ツール</span>
+        <span>Created by Dit-Lab.（Daiki ITO）</span>
+    </footer>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
     <script src="script.js"></script>
 </body>

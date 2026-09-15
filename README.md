@@ -1,128 +1,77 @@
 # 引用参考文献作成ツール
 
-書籍、論文、Webサイトの引用文献を自動生成するWebアプリケーションです。
+書籍・論文・Webサイトの参考文献を、ISBN・DOI・URL から自動で取り込み、統一した形式に整える静的 Web アプリです。
+サーバー不要で、GitHub Pages などにそのまま置いて動きます。
 
-## 🚀 機能
+## できること
 
-- **書籍検索**: タイトルまたはISBNで書籍を検索し、引用文献を生成
-- **論文抽出**: J-STAGEのURLから論文情報を抽出し、引用文献を生成
-- **Webサイト抽出**: WebサイトのURLからページ情報を抽出し、引用文献を生成
-- **モダンなUI**: レスポンシブデザインでスマートフォンにも対応
+| 種類 | 入力 | 取得元 |
+|---|---|---|
+| 書籍 | ISBN（ハイフンあり・なし）または書名 | openBD、Google Books、国立国会図書館サーチ |
+| 論文 | DOI、DOI を含む URL、J-STAGE の記事 URL（PDF の URL も可）、学術誌の記事ページ URL | CiNii Research、Crossref、OpenAlex、記事ページのメタタグ（citation_* など） |
+| Webサイト | ページの URL | ページの HTML（og:title、JSON-LD、title、h1、著作権表記などから判定） |
 
-## 📋 出力形式
+- 取り込んだ内容は同じ画面でそのまま修正でき、入力に合わせて参考文献の行がその場で更新されます。
+- 作った文献は「参考文献リスト」に集めて、まとめてコピーできます（ブラウザに保存されます）。
+- ライト／ダークテーマ、スマートフォン表示に対応しています。
 
-### 書籍
+## 出力形式
+
 ```
-著者名 (発行年), 書名, 出版社
-例: めじろん太郎(2014), 大分県の鳥類, 日田出版
+書籍:      著者名(発行年), 書名, 出版社
+           例: めじろん太郎(2014), 大分県の鳥類, 日田出版
+
+論文:      著者名：タイトル, 雑誌名, 巻(号), pp.ページ (発表年)
+           例: 豆田町子：大分川の水質, 水の友, 50(10), pp.45-50 (2016)
+
+Webサイト: ページタイトル, サイト名, URL (閲覧年月日)
+           例: 日田高校の概要, 大分県立日田高等学校, https://kou.oita-ed.jp/hita/ (2020.07.27)
 ```
 
-### 論文
-```
-著者名：タイトル, 雑誌名, 巻数(号数) , ページ (発表年)
-例: 豆田町子：大分川の水質, 水の友, 50(10), pp.45-50 (2016)
-```
-
-### Webサイト
-```
-ページタイトル, サイト名, URL（アクセス年月日）
-例: 日田高校の概要, 大分県立日田高等学校, http://kou.oita-ed.jp/oitamaizuru/index.html (2020.7.27)
-```
-
-## 🛠️ 技術仕様
-
-- **フロントエンド**: HTML5, CSS3, Vanilla JavaScript
-- **API**: Google Books API（書籍検索）
-- **デザイン**: レスポンシブデザイン、モダンUI/UX
-- **フォント**: Noto Sans JP, Font Awesome アイコン
-
-## 📁 ファイル構成
+## ファイル構成
 
 ```
 .
-├── index.html          # メインHTMLファイル
-├── styles.css          # スタイルシート
-├── script.js          # JavaScript機能
-└── README.md          # このファイル
+├── index.html            # 画面
+├── styles.css            # スタイル
+├── script.js             # 取得・解析・UI（依存ライブラリなし）
+├── tests/
+│   ├── extract.test.js   # jsdom によるテスト
+│   └── fixtures/         # 実サイトの HTML（文字コード判定・タイトル判定の検証用）
+└── package.json          # テスト実行用（アプリ本体はビルド不要）
 ```
 
-## 🚀 GitHub Pagesでのデプロイ方法
+## 開発
 
-### 1. リポジトリの作成
-1. GitHubで新しいリポジトリを作成
-2. リポジトリ名は任意（例: `citation-generator`）
-
-### 2. ファイルのアップロード
-以下のファイルをリポジトリのルートディレクトリにアップロード:
-- `index.html`
-- `styles.css`
-- `script.js`
-- `README.md`
-
-### 3. GitHub Pagesの有効化
-1. リポジトリの「Settings」タブを開く
-2. 左側メニューから「Pages」を選択
-3. 「Source」で「Deploy from a branch」を選択
-4. 「Branch」で「main」（または「master」）を選択
-5. フォルダは「/ (root)」を選択
-6. 「Save」をクリック
-
-### 4. アクセス
-5-10分後に `https://[ユーザー名].github.io/[リポジトリ名]/` でアクセス可能
-
-## ⚠️ 注意事項
-
-### CORS制限について
-- J-STAGEおよび外部Webサイトからのデータ取得は、CORS（Cross-Origin Resource Sharing）制限により、ブラウザから直接アクセスできない場合があります
-- 現在は複数のCORSプロキシ（`api.codetabs.com`, `api.allorigins.win`, `r.jina.ai`, `api.cors.lol`, `proxy.cors.sh`）へ同時に要求し、最初に有効なHTMLを返したものを採用しています。取得したHTMLは文字コード（UTF-8 / Shift_JIS / EUC-JP など）を自動判定してデコードします。本格運用では以下の対策を推奨します：
-
-1. **バックエンドサーバーの設置**
-   - Node.js + Express などでプロキシサーバーを作成
-   - Netlify Functions や Vercel Functions などのサーバーレス関数を活用
-
-2. **ブラウザ拡張機能**
-   - CORS制限を無効にするブラウザ拡張機能の使用（開発用途のみ）
-
-### API制限について
-- Google Books APIは無料プランでは1日1000リクエストまでの制限があります
-- 本格的な利用にはAPIキーの取得と設定が必要です
-
-## 🔧 カスタマイズ
-
-### Google Books APIキーの設定
-1. [Google Cloud Console](https://console.cloud.google.com/) でプロジェクトを作成
-2. Books APIを有効化
-3. APIキーを作成
-4. `script.js` の該当箇所にAPIキーを追加:
-
-```javascript
-const apiUrl = searchType === 'isbn' 
-    ? `https://www.googleapis.com/books/v1/volumes?q=isbn:${encodeURIComponent(query)}&langRestrict=ja&key=YOUR_API_KEY`
-    : `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(query)}&langRestrict=ja&maxResults=10&key=YOUR_API_KEY`;
+```bash
+npm install     # テスト用に jsdom を入れる
+npm test        # 抽出ロジック・引用形式・UI のテスト
+npm start       # http://localhost:8765 で表示
 ```
 
-### スタイルのカスタマイズ
-`styles.css` を編集することで、色合いやレイアウトを変更できます。
+## 仕組みと注意点
 
-## 📱 対応ブラウザ
+### CORS とプロキシ
+ブラウザから他サイトの HTML を直接読むことはできないため、Web ページと論文ページの取得には公開 CORS プロキシ
+（`api.codetabs.com`, `api.allorigins.win`, `r.jina.ai`, `api.cors.lol`）を使っています。
+すべてに同時に要求し、最初に有効な HTML を返したものを採用するので、止まっているプロキシがあっても待たされません。
+J-STAGE のようにヘッドレスブラウザからの取得を拒否するサイトには `r.jina.ai` の直接取得モードを使います。
 
-- Chrome 60+
-- Firefox 55+
-- Safari 12+
-- Edge 79+
+取得した HTML はバイト列で受け取り、UTF-8 / Shift_JIS / EUC-JP などの文字コードを自動判定してから解析します。
 
-## 📄 ライセンス
+### 書籍・論文の API
+openBD、Google Books、国立国会図書館サーチ、CiNii Research、Crossref、OpenAlex は CORS に対応しているため、プロキシを介さず直接呼び出しています。
+Google Books は利用量の上限に達すると一時的に使えなくなりますが、他の取得元で補います。
+
+### 自動取得した内容の確認
+取得元によって表記が異なることがあります。作成した参考文献は、必ず元の書籍・論文・ページで確認してください。
+
+## GitHub Pages で公開する
+
+1. リポジトリの「Settings」→「Pages」を開く
+2. 「Source」で「Deploy from a branch」、「Branch」で `main` と `/ (root)` を選んで保存
+3. 数分後に `https://<ユーザー名>.github.io/<リポジトリ名>/` で公開されます
+
+## ライセンス
 
 MIT License
-
-## 🤝 コントリビューション
-
-バグ報告や機能要求は Issues でお気軽にお知らせください。
-
-## 🔮 今後の改善予定
-
-- [ ] バックエンドAPI実装によるCORS制限解決
-- [ ] より正確な論文情報抽出
-- [ ] 引用スタイルの選択機能（APA、MLA等）
-- [ ] 一括引用文献生成機能
-- [ ] PDF出力機能
