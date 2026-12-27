@@ -384,3 +384,59 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Consultation uses the same controls as the citation editor. */
+#ai-dialog {
+    width: min(610px, calc(100% - 24px));
+    max-width: none;
+    max-height: 90vh;
+    max-height: 90dvh;
+    padding: 0;
+    color: var(--ink);
+    background: var(--paper);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    font-size: 14px;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+}
+#ai-dialog::backdrop { background: rgb(20 37 56 / 40%); }
+body:has(#ai-dialog[open]) { overflow: hidden; }
+#ai-dialog header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 20px;
+    background: var(--paper);
+    border-bottom: 1px solid var(--line);
+}
+#ai-dialog h2 { font-size: 19px; margin: 0; line-height: 1.45; }
+.ai-body { padding: 18px 20px 20px; }
+.ai-body p { margin: 6px 0 12px; color: var(--ink-2); }
+.ai-body p:empty, .ai-body [hidden] { display: none; }
+.ai-body label:not(.ai-verify) { font-size: 15px; font-weight: 700; }
+.ai-body textarea { display: block; margin-top: 6px; }
+.ai-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.ai-body summary, #ai-use-fields { cursor: pointer; font: inherit; font-weight: 600; color: var(--blue-dark); padding: 5px 0; }
+#ai-use-fields { border: 0; background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+#ai-prompt { background: var(--paper-2); }
+#ai-privacy { font-size: 13px; }
+#ai-error, #ai-result.invalid { color: var(--err); }
+#ai-return, #ai-list-tip { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 16px; }
+#ai-result:not(:empty) { margin: 10px 0; padding: 10px; background: var(--paper-2); }
+.ai-verify { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0; }
+.ai-verify input { width: 18px; height: 18px; flex-shrink: 0; margin: 3px 0 0; }
+@media(max-width:640px) {
+    .fetch-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.32fr); gap: 8px; }
+    .fetch-row input { grid-column: 1/-1; }
+    .fetch-row .btn { font-size: 14px; padding: 9px 3px; }
+    #ai-dialog header { padding: 10px 14px; }
+    .ai-body { padding: 14px; }
+    .ai-body .btn { flex: auto; white-space: normal; padding: 10px 8px; }
+    #ai-dialog textarea { font-size: 16px; }
+}
+@media(max-width:365px) { .fetch-row .btn { font-size: 13px; } }

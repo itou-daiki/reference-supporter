@@ -1211,7 +1211,7 @@ function updatePreview() {
 
 const clearedFields = new Map();
 function switchSource(source) {
-    $("restore-fields").hidden = !clearedFields.has(source);
+    updateRestoreButton(source);
     state.source = source;
     document.querySelectorAll('.source-btn').forEach(btn => {
         const active = btn.dataset.source === source;
@@ -1542,6 +1542,7 @@ function renderList() {
     $('copy-all-btn').disabled = state.list.length === 0;
     $('download-btn').disabled = state.list.length === 0;
     $('clear-list-btn').disabled = state.list.length === 0;
+    $('ai-list').disabled = state.list.length === 0;
 }
 
 function moveListItem(index, delta) {
@@ -1703,6 +1704,25 @@ function addToList() {
 }
 
 // ---- 初期化 ----
+function captureFields(source) {
+    const query = $('panel-' + source).querySelector('.fetch-row input');
+    return [query, ...Object.values(SOURCES[source].fields).map($)].map(el=>[el,el.value,el.classList.contains('is-filled-auto')]);
+}
+
+function updateRestoreButton(source) {
+    const previous = clearedFields.get(source);
+    $('restore-fields').hidden = !previous;
+    $('restore-fields').textContent = previous?.fromAI ? '反映前に戻す' : '消した入力を戻す';
+}
+
+function rememberInput(fromAI = false) {
+    const values = captureFields(state.source);
+    if (fromAI || values.some(([el,value])=>value && (el.id!=='web-date'||value!==getCurrentDateString()))) {
+        clearedFields.set(state.source, {values, variants: state.paperVariants, fromAI});
+        updateRestoreButton(state.source);
+    }
+}
+
 function init() {
     document.querySelectorAll('.source-btn').forEach(btn => btn.addEventListener('click', () => switchSource(btn.dataset.source)));
     $('book-form').addEventListener('submit', handleBookSearch);
@@ -1729,32 +1749,25 @@ function init() {
         if (text && await copyText(text)) showToast('コピーしました');
     });
     $('add-btn').addEventListener('click', addToList);
-    function captureFields(source) {
-        const query = $('panel-' + source).querySelector('.fetch-row input');
-        return [query, ...Object.values(SOURCES[source].fields).map($)].map(el=>[el,el.value,el.classList.contains('is-filled-auto')]);
-    }
     $('restore-fields').addEventListener('click', () => {
         const source = state.source;
         const previous = clearedFields.get(source);
         if (!previous) return;
         if (captureFields(source).some(([el,value]) => value && el.id !== 'web-date')
-            && !confirm('現在の入力を、クリア前の内容に戻しますか？')) return;
+            && !confirm('現在の入力を、直前の内容に戻しますか？')) return;
         invalidateRequest(source);
         for(const [el,value,auto] of previous.values) {
             el.value = value;
             el.classList.toggle('is-filled-auto', auto);
         }
         if (source==='paper') setPaperVariants(previous.variants);
+        setNotice((source === 'website' ? 'web' : source) + '-notice', '', '');
         clearedFields.delete(source);
         $('restore-fields').hidden = true;
         updatePreview();
     });
     $('reset-btn').addEventListener('click', () => {
-        const values = captureFields(state.source);
-        if (values.some(([el,value])=>value && (el.id!=='web-date'||value!==getCurrentDateString()))) {
-            clearedFields.set(state.source, {values, variants: state.paperVariants});
-            $('restore-fields').hidden = false;
-        }
+        rememberInput();
         invalidateRequest(state.source);
         clearFields(state.source);
         const notice = { book: 'book-notice', paper: 'paper-notice', website: 'web-notice' }[state.source];

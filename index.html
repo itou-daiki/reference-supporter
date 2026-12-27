@@ -7,7 +7,7 @@
     <title>引用参考文献作成ツール</title>
     <meta name="description" content="書籍・論文・Webサイトの参考文献を、ISBN・DOI・URLから自動で取得して統一形式に整えるツール">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231e90ff'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='white' font-family='serif' font-weight='700'>“</text></svg>">
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles.css?v=20261228r1">
 </head>
 <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -66,6 +66,7 @@
                         <button class="btn btn-primary" id="book-search-btn" type="submit">
                             <svg class="icon"><use href="#i-search"/></svg><span>検索</span>
                         </button>
+                        <button class="btn btn-secondary ask-ai" type="button" aria-haspopup="dialog">ChatGPTに相談</button>
                     </form>
                     <div class="notice" role="status" id="book-notice" hidden></div>
                     <ol class="results" id="book-results" hidden></ol>
@@ -92,6 +93,7 @@
                         <button class="btn btn-primary" id="paper-fetch-btn" type="submit">
                             <svg class="icon"><use href="#i-arrow"/></svg><span>取り込む</span>
                         </button>
+                        <button class="btn btn-secondary ask-ai" type="button" aria-haspopup="dialog">ChatGPTに相談</button>
                     </form>
                     <div class="notice" role="status" id="paper-notice" hidden></div>
                     <div class="lang-switch" id="paper-lang" hidden>
@@ -125,6 +127,7 @@
                         <button class="btn btn-primary" id="web-fetch-btn" type="submit">
                             <svg class="icon"><use href="#i-arrow"/></svg><span>取り込む</span>
                         </button>
+                        <button class="btn btn-secondary ask-ai" type="button" aria-haspopup="dialog">ChatGPTに相談</button>
                     </form>
                     <div class="notice" role="status" id="web-notice" hidden></div>
 
@@ -173,6 +176,7 @@
                             <svg class="icon"><use href="#i-copy"/></svg><span>すべてコピー</span>
                         </button>
                         <button class="btn btn-secondary" id="download-btn" type="button" disabled>テキストで保存</button>
+                        <button class="btn btn-secondary" id="ai-list" type="button" disabled aria-haspopup="dialog">ChatGPTでリストを点検</button>
                         <button class="btn btn-ghost" id="clear-list-btn" type="button" disabled>すべて削除</button>
                     </div>
                     <div class="bulk">
@@ -234,8 +238,44 @@
         <span>Created by Dit-Lab,(Daiki ITO)</span>
     </footer>
 
+    <dialog id="ai-dialog" aria-labelledby="ai-heading">
+        <header>
+            <h2 id="ai-heading">ChatGPTに相談</h2>
+            <button class="btn btn-ghost" id="ai-close" type="button" autofocus>閉じる</button>
+        </header>
+        <div class="ai-body">
+            <label for="ai-source" id="ai-label"></label>
+            <textarea id="ai-source" rows="2" spellcheck="false"></textarea>
+            <button type="button" id="ai-use-fields" hidden>入力欄の情報を使う</button>
+            <p id="ai-privacy">公開資料の情報だけを使ってください。「ChatGPTに渡す」を押すと、依頼文が自動送信されたり、URLや履歴に残ったりする場合があります。個人情報・非公開のリンクは含めないでください。</p>
+            <p id="ai-error" role="status"></p>
+            <div class="ai-actions">
+                <button type="button" id="ai-open" class="btn btn-primary">ChatGPTに渡す ↗</button>
+                <button type="button" id="ai-copy" class="btn btn-secondary">依頼文をコピー</button>
+            </div>
+            <p id="ai-status" role="status"></p>
+            <details id="ai-details">
+                <summary>依頼文を確認する</summary>
+                <textarea id="ai-prompt" aria-label="ChatGPTへの依頼文" rows="7" readonly></textarea>
+            </details>
+            <section id="ai-return">
+                <label for="ai-reply">回答を入力欄に戻す（任意）</label>
+                <p>回答の「コードをコピー」を押し、下に貼り付けます。書誌データを含む回答全体も使えます。</p>
+                <textarea id="ai-reply" rows="2" placeholder="ここに回答を貼り付ける" spellcheck="false"></textarea>
+                <p id="ai-result" role="status"></p>
+                <div id="ai-confirm" hidden>
+                    <p id="ai-evidence"></p>
+                    <label class="ai-verify"><input type="checkbox" id="ai-checked"> 原資料と照合し、現在の入力を置き換えてよいことを確認しました</label>
+                    <button type="button" id="ai-apply" class="btn btn-primary" disabled>入力欄に反映</button>
+                </div>
+            </section>
+            <p id="ai-list-tip" hidden>回答を元の資料と照らし合わせてください。リストの文献を選ぶと手動で直せます。</p>
+        </div>
+    </dialog>
+
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-    <script src="script.js"></script>
+    <script src="script.js?v=20261228r1"></script>
+    <script src="chatgpt.js?v=20261228r1"></script>
 </body>
 </html>
