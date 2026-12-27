@@ -187,8 +187,8 @@ async function fetchHtmlViaProxy(url) {
 
 function isValidUrl(string) {
     try {
-        new URL(string);
-        return true;
+        const url = new URL(string);
+        return /^https?:\/\//i.test(string) && !/\s/.test(string) && !url.username && !url.password;
     } catch {
         return false;
     }
@@ -1162,17 +1162,31 @@ function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 }
 
+function validationError(values) {
+    if (values.year && !/^[0-9]{4}$/.test(values.year)) return '年を西暦4桁で入力してください。';
+    if (values.url && !isValidUrl(values.url)) return 'http:// または https:// で始まる公開URLを入力してください。';
+    if (values.date) {
+        const iso = values.date.replaceAll('.', '-');
+        const day = new Date(iso);
+        if (!/^\d{4}\.\d{2}\.\d{2}$/.test(values.date) || isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== iso) {
+            return '閲覧年月日を 2026.04.01 の形式で正しく入力してください。';
+        }
+    }
+    return '';
+}
+
 function currentCitation() {
     const def = SOURCES[state.source];
     const values = readFields(state.source);
     const missing = def.required.filter(k => !values[k]);
     const filled = Object.values(values).some(Boolean);
-    return { values, missing, filled, text: missing.length ? '' : def.format(values) };
+    const error = validationError(values);
+    return { values, missing, filled, error, text: error || missing.length ? '' : def.format(values) };
 }
 
 function updatePreview() {
     const def = SOURCES[state.source];
-    const { values, missing, filled } = currentCitation();
+    const { values, missing, filled, error } = currentCitation();
     const preview = $('citation-preview');
     const note = $('output-note');
 
@@ -1188,7 +1202,9 @@ function updatePreview() {
         preview.innerHTML = def.format(display);
         note.textContent = missing.length ? `未入力: ${missing.map(k => def.labels[k]).join('、')}` : 'そのままコピーできます';
     }
-    const ready = filled && missing.length === 0;
+    if (error) note.textContent = error;
+    note.classList.toggle('invalid', Boolean(error));
+    const ready = filled && !error && missing.length === 0;
     $('copy-btn').disabled = !ready;
     $('add-btn').disabled = !ready;
 }
@@ -1250,8 +1266,20 @@ async function copyText(text) {
         let ok = false;
         try { ok = document.execCommand('copy'); } catch { ok = false; }
         ta.remove();
+        if (!ok) showToast('コピーできません。文献の文字を選択してコピーしてください。');
         return ok;
     }
+}
+
+// 取得後の入力・クリア・別の候補選択を、古い応答で上書きしない。
+const revisions = { book: 0, paper: 0, website: 0 };
+function invalidateRequest(source) {
+    revisions[source]++;
+    const panel = $('panel-' + source);
+    const busy = panel.querySelector('.is-busy');
+    if (busy) setBusy(busy, false);
+    const loading = panel.querySelector('.notice.is-loading');
+    if (loading) setNotice(loading.id, '', '');
 }
 
 // ---- 書籍 ----
@@ -1262,12 +1290,14 @@ async function handleBookSearch(event) {
         setNotice('book-notice', 'error', 'ISBN または書名を入力してください。');
         return;
     }
+    const request = ++revisions.book;
     const btn = $('book-search-btn');
     setBusy(btn, true);
     setNotice('book-notice', 'loading', '書籍を検索しています…');
     $('book-results').hidden = true;
     try {
         const { results, failures, allFailed } = await searchBooks(query);
+        if (request !== revisions.book) return;
         if (results.length === 0) {
             if (failures.length) console.warn('Book search failures:', failures);
             setNotice('book-notice', 'warn', allFailed
@@ -1279,10 +1309,11 @@ async function handleBookSearch(event) {
         setNotice('book-notice', 'ok', `${results.length} 件見つかりました。該当する書籍を選ぶと下の欄に入ります。`);
         if (results.length === 1) selectBook(results[0], $('book-results').firstElementChild);
     } catch (error) {
+        if (request !== revisions.book) return;
         console.error(error);
         setNotice('book-notice', 'error', '検索中にエラーが発生しました。');
     } finally {
-        setBusy(btn, false);
+        if (request === revisions.book) setBusy(btn, false);
     }
 }
 
@@ -1305,6 +1336,8 @@ function renderBookResults(results) {
 }
 
 async function selectBook(book, element) {
+    invalidateRequest('book');
+    const request = revisions.book;
     document.querySelectorAll('#book-results .result-item').forEach(el => el.classList.remove('is-selected'));
     if (element) element.classList.add('is-selected');
     writeFields('book', { authors: book.authors.join('・'), title: book.title, publisher: book.publisher, year: book.year });
@@ -1314,6 +1347,7 @@ async function selectBook(book, element) {
         setNotice('book-notice', 'loading', '不足している項目を他の取得元で探しています…');
         const before = readFields('book');
         const enriched = await enrichBook(book);
+        if (request !== revisions.book) return;
         const now = readFields('book');
         const patch = {};
         if (!now.authors && before.authors === now.authors && enriched.authors.length) patch.authors = enriched.authors.join('・');
@@ -1339,13 +1373,16 @@ async function handlePaperFetch(event) {
         setNotice('paper-notice', 'error', 'DOI（10. で始まる文字列）か、http(s):// で始まる URL を入力してください。');
         return;
     }
+    const request = ++revisions.paper;
     const btn = $('paper-fetch-btn');
     setBusy(btn, true);
     setNotice('paper-notice', 'loading', '論文情報を取得しています…');
     setPaperVariants(null);
     try {
         const { info, variants, doi } = await resolvePaper(query);
+        if (request !== revisions.paper) return;
         if (info && !info.partial) {
+            clearFields('paper');
             writeFields('paper', info);
             setPaperVariants(variants);
             const missing = SOURCES.paper.required.filter(k => !info[k]);
@@ -1353,6 +1390,7 @@ async function handlePaperFetch(event) {
             setNotice('paper-notice', missing.length ? 'warn' : 'ok',
                 `${info.source} から取得しました。` + (missing.length ? ` ${missing.map(k => SOURCES.paper.labels[k]).join('・')} は見つからなかったので入力してください。` : ' 内容を確認してください。') + both);
         } else if (info && info.partial) {
+            clearFields('paper');
             writeFields('paper', info);
             setNotice('paper-notice', 'warn', 'ページを取得できませんでした。URL から分かる巻・号だけ入れました。J-STAGE の記事ページに表示されている DOI を貼り付けると取得できることがあります。');
         } else {
@@ -1361,10 +1399,11 @@ async function handlePaperFetch(event) {
                 : 'このページから論文情報を取得できませんでした。DOI がある場合は DOI を入力するか、下の欄に直接入力してください。');
         }
     } catch (error) {
+        if (request !== revisions.paper) return;
         console.error(error);
         setNotice('paper-notice', 'error', '取得中にエラーが発生しました。');
     } finally {
-        setBusy(btn, false);
+        if (request === revisions.paper) setBusy(btn, false);
     }
 }
 
@@ -1400,12 +1439,15 @@ async function handleWebFetch(event) {
         setNotice('web-notice', 'warn', 'J-STAGE の URL は「論文」で取り込んでください。');
         return;
     }
+    const request = ++revisions.website;
     const btn = $('web-fetch-btn');
     setBusy(btn, true);
     setNotice('web-notice', 'loading', 'ページを取得しています…');
+    if ($('web-url').value !== url) clearFields('website');
     writeFields('website', { url, date: getCurrentDateString() }, false);
     try {
         const html = await fetchHtmlViaProxy(url);
+        if (request !== revisions.website) return;
         const { pageTitle, siteName } = analyzeWebsiteHtml(html, url);
         writeFields('website', { title: pageTitle, site: siteName, url, date: getCurrentDateString() });
         if (pageTitle) {
@@ -1414,11 +1456,12 @@ async function handleWebFetch(event) {
             setNotice('web-notice', 'warn', 'ページタイトルを判定できませんでした（ページが見つからない可能性があります）。タイトルを入力してください。');
         }
     } catch (error) {
+        if (request !== revisions.website) return;
         console.warn(error);
         writeFields('website', { site: getHostName(url), url, date: getCurrentDateString() });
         setNotice('web-notice', 'warn', 'ページを取得できませんでした。ページタイトルとサイト名を入力してください。');
     } finally {
-        setBusy(btn, false);
+        if (request === revisions.website) setBusy(btn, false);
     }
 }
 
@@ -1434,7 +1477,9 @@ function loadList() {
 }
 
 function saveList() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.list)); } catch { /* 保存できなくても動作は続ける */ }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.list)); } catch {
+        document.querySelector('.reflist-help').textContent = 'ブラウザに保存できません。画面を閉じる前にコピーかテキスト保存をしてください。';
+    }
 }
 
 function renderList() {
@@ -1443,7 +1488,7 @@ function renderList() {
     state.list.forEach((item, index) => {
         const li = document.createElement('li');
         li.className = 'ref-item';
-        li.innerHTML = `<span class="ref-num">${index + 1}.</span><span class="ref-text" title="クリックで編集">${escapeHtml(item.text)}</span>
+        li.innerHTML = `<span class="ref-num">${index + 1}.</span><span class="ref-text" tabindex="0" title="クリックまたは Enter で編集">${escapeHtml(item.text)}</span>
             <span class="ref-tools">
                 <button type="button" title="コピー" aria-label="コピー" data-act="copy"><svg class="icon"><use href="#i-copy"/></svg></button>
                 <button type="button" class="danger" title="削除" aria-label="削除" data-act="delete"><svg class="icon"><use href="#i-trash"/></svg></button>
@@ -1480,7 +1525,12 @@ function renderList() {
         };
         textEl.addEventListener('blur', () => finish(true));
         textEl.addEventListener('keydown', e => {
-            if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+            if (e.isComposing) return;
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                if (textEl.isContentEditable) finish(true);
+                else textEl.click();
+            }
             if (e.key === 'Escape') { e.preventDefault(); finish(false); }
         });
         ol.appendChild(li);
@@ -1657,9 +1707,20 @@ function init() {
     $('paper-form').addEventListener('submit', handlePaperFetch);
     $('web-form').addEventListener('submit', handleWebFetch);
 
-    Object.values(SOURCES).forEach(def => Object.values(def.fields).forEach(id => {
-        $(id).addEventListener('input', () => { $(id).classList.remove('is-filled-auto'); updatePreview(); });
-    }));
+    for (const [source, def] of Object.entries(SOURCES)) {
+        const query = $('panel-' + source).querySelector('.fetch-row input');
+        query.addEventListener('input', () => {
+            invalidateRequest(source);
+            if (source === 'book') $('book-results').hidden = true;
+        });
+        for (const id of Object.values(def.fields)) {
+            $(id).addEventListener('input', () => {
+                invalidateRequest(source);
+                $(id).classList.remove('is-filled-auto');
+                updatePreview();
+            });
+        }
+    }
 
     $('copy-btn').addEventListener('click', async () => {
         const { text } = currentCitation();
@@ -1667,6 +1728,7 @@ function init() {
     });
     $('add-btn').addEventListener('click', addToList);
     $('reset-btn').addEventListener('click', () => {
+        invalidateRequest(state.source);
         clearFields(state.source);
         const notice = { book: 'book-notice', paper: 'paper-notice', website: 'web-notice' }[state.source];
         setNotice(notice, '', '');

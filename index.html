@@ -3,13 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="color-scheme" content="light">
+    <meta name="color-scheme" content="light dark">
     <title>引用参考文献作成ツール</title>
     <meta name="description" content="書籍・論文・Webサイトの参考文献を、ISBN・DOI・URLから自動で取得して統一形式に整えるツール">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231e90ff'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='white' font-family='serif' font-weight='700'>“</text></svg>">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -28,17 +25,15 @@
 
     <header class="topbar">
         <div class="topbar-inner">
-            <a class="brand" href="./">引用参考文献作成ツール</a>
-            <span class="brand-by">Dit-Lab.（Daiki ITO）</span>
+            <div>
+                <h1>引用参考文献作成ツール</h1>
+                <p>書籍・論文・Webサイトの情報から参考文献を作成</p>
+            </div>
+            <a class="dit-link" href="https://dit-lab.jp/" target="_blank" rel="noopener noreferrer"><img src="dit-lab.png" alt="DIT-Lab"></a>
         </div>
     </header>
 
     <main class="page">
-        <section class="intro">
-            <h1>引用参考文献作成ツール</h1>
-            <p>書籍は ISBN や書名、論文は DOI や J-STAGE の URL、Web ページは URL から情報を取り込み、レポート・論文用の参考文献の形式に整えます。取り込んだ内容はそのまま修正でき、複数の文献はリストにまとめてコピーできます。</p>
-        </section>
-
         <nav class="source-switch" aria-label="文献の種類">
             <button class="source-btn is-active" data-source="book" type="button" aria-pressed="true">
                 <svg class="icon"><use href="#i-book"/></svg>
@@ -63,22 +58,22 @@
                 <section class="panel is-active" id="panel-book" data-panel="book">
                     <div class="panel-head">
                         <h2>書籍を探す</h2>
-                        <p>ISBN（ハイフンあり・なし）または書名を入力してください。</p>
+                        <p>ISBN または書名で検索するか、下の欄に直接入力してください。</p>
                     </div>
                     <form class="fetch-row" id="book-form" autocomplete="off">
                         <label class="sr-only" for="book-query">ISBN または書名</label>
-                        <input id="book-query" type="text" inputmode="search" placeholder="例: 978-4-297-10033-9 または Docker/Kubernetes実践コンテナ開発入門" enterkeyhint="search">
+                        <input id="book-query" type="text" inputmode="search" placeholder="例: 978-4-297-10033-9" enterkeyhint="search">
                         <button class="btn btn-primary" id="book-search-btn" type="submit">
                             <svg class="icon"><use href="#i-search"/></svg><span>検索</span>
                         </button>
                     </form>
-                    <div class="notice" id="book-notice" hidden></div>
+                    <div class="notice" role="status" id="book-notice" hidden></div>
                     <ol class="results" id="book-results" hidden></ol>
 
                     <div class="fields" id="book-fields">
                         <div class="field-grid">
                             <label class="field"><span class="field-label">著者名 <em>必須</em></span><input id="book-authors" type="text" placeholder="例: 山田明憲"><small>複数の著者は「・」で区切ります</small></label>
-                            <label class="field"><span class="field-label">書名 <em>必須</em></span><input id="book-title" type="text" placeholder="例: Docker/Kubernetes実践コンテナ開発入門"></label>
+                            <label class="field"><span class="field-label">書名 <em>必須</em></span><input id="book-title" type="text" placeholder="例: 大分県の鳥類"></label>
                             <label class="field"><span class="field-label">出版社 <em>必須</em></span><input id="book-publisher" type="text" placeholder="例: 技術評論社"></label>
                             <label class="field field-narrow"><span class="field-label">発行年 <em>必須</em></span><input id="book-year" type="text" inputmode="numeric" placeholder="例: 2018"></label>
                         </div>
@@ -98,7 +93,7 @@
                             <svg class="icon"><use href="#i-arrow"/></svg><span>取り込む</span>
                         </button>
                     </form>
-                    <div class="notice" id="paper-notice" hidden></div>
+                    <div class="notice" role="status" id="paper-notice" hidden></div>
                     <div class="lang-switch" id="paper-lang" hidden>
                         <span>表記:</span>
                         <button type="button" data-lang="ja">日本語</button>
@@ -131,7 +126,7 @@
                             <svg class="icon"><use href="#i-arrow"/></svg><span>取り込む</span>
                         </button>
                     </form>
-                    <div class="notice" id="web-notice" hidden></div>
+                    <div class="notice" role="status" id="web-notice" hidden></div>
 
                     <div class="fields" id="web-fields">
                         <div class="field-grid">
@@ -169,7 +164,7 @@
                         <h2>参考文献リスト</h2>
                         <span class="count" id="ref-count">0 件</span>
                     </div>
-                    <p class="reflist-help">作成した文献を集めて、まとめてコピーできます。このブラウザに保存されます。</p>
+                    <p class="reflist-help">このブラウザに保存されます。文献を選ぶと内容を編集できます。</p>
                     <ol class="reflist-items" id="ref-list"></ol>
                     <p class="reflist-empty" id="ref-empty">まだ追加された文献はありません。</p>
                     <div class="reflist-actions">
@@ -191,7 +186,7 @@
                                     <svg class="icon"><use href="#i-arrow"/></svg><span>取り込んでリストに追加</span>
                                 </button>
                             </div>
-                            <div class="notice" id="bulk-notice" hidden></div>
+                            <div class="notice" role="status" id="bulk-notice" hidden></div>
                             <ul class="bulk-log" id="bulk-log"></ul>
                         </div>
                     </div>
@@ -200,6 +195,7 @@
         </div>
 
         <section class="rules">
+            <p class="privacy">公開されている資料だけを検索してください。ページの取得には外部サービスを使用します。ログイン用や限定公開の URL は入力しないでください。</p>
             <h2>この形式で出力します</h2>
             <div class="rule-grid">
                 <div class="rule">
@@ -221,7 +217,7 @@
             <details class="about">
                 <summary>ブラウザから直接送る（ブックマークレット）</summary>
                 <p>次のリンクをブックマークバーにドラッグしておくと、見ているページや論文のページで押すだけで、このツールに URL が送られて取り込みが始まります。</p>
-                <p><a class="bookmarklet" id="bookmarklet" href="#">📎 このページを引用する</a></p>
+                <p><a class="bookmarklet" id="bookmarklet" href="#">このページを引用する</a></p>
                 <p>URL に <code>?url=</code>、<code>?doi=</code>、<code>?isbn=</code> を付けて開くこともできます。例: <code id="param-example"></code></p>
             </details>
             <details class="about">

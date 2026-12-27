@@ -4,7 +4,7 @@
   "private": true,
   "description": "書籍・論文・Webサイトの参考文献を自動生成する静的Webアプリ",
   "scripts": {
-    "test": "node tests/extract.test.js",
+    "test": "node tests/extract.test.js && node --test tests/workflow.test.js",
     "start": "python3 -m http.server 8765"
   },
   "devDependencies": {

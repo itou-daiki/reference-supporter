@@ -1,17 +1,14 @@
-/* 引用参考文献作成ツール — スタイル
-   基調色: Dodger Blue (#1E90FF) */
-
 :root {
-    --bg: #f4f6f9;
+    --bg: #fff;
     --paper: #ffffff;
-    --paper-2: #f7f9fc;
-    --ink: #222222;
-    --ink-2: #444444;
-    --ink-3: #777777;
-    --line: #d5dbe3;
-    --line-strong: #b9c2ce;
-    --blue: #1e90ff;
-    --blue-dark: #1573d1;
+    --paper-2: #f6f9fd;
+    --ink: #17202c;
+    --ink-2: #364251;
+    --ink-3: #556070;
+    --line: #dbe4ef;
+    --line-strong: #a4b5c9;
+    --blue: #106cc6;
+    --blue-dark: #0f5fa8;
     --blue-soft: #e8f2ff;
     --ok: #1d7a3e;
     --ok-soft: #e4f4e9;
@@ -20,7 +17,7 @@
     --err: #c62828;
     --err-soft: #fdeaea;
     --radius: 6px;
-    --font: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", "Noto Sans JP", system-ui, sans-serif;
+    --font: "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic", Meiryo, sans-serif;
     color-scheme: light;
 }
 
@@ -49,30 +46,53 @@ a { color: var(--blue-dark); }
 .icon { width: 1.1em; height: 1.1em; flex: none; display: inline-block; vertical-align: -.18em; }
 
 /* ---------- ヘッダー ---------- */
-.topbar { background: var(--blue); color: #fff; }
+@media (prefers-color-scheme: dark) {
+    :root {
+        color-scheme: dark;
+        --bg: #111b29; --paper: var(--bg); --paper-2: #1c2b3d;
+        --ink: #f2f6fb; --ink-2: #d8e1eb; --ink-3: #b4c3d4;
+        --line: #364a60; --line-strong: #71849b;
+        --blue: #7dbbff; --blue-dark: #97ceff; --blue-soft: #1a3654;
+        --ok: #adf1bb; --ok-soft: #15382c;
+        --warn: #ffdc99; --warn-soft: #41301a;
+        --err: #ffa8a8; --err-soft: #452328;
+    }
+    body .btn-primary, body .lang-switch button.is-active { color: var(--bg); }
+}
+
 .topbar-inner {
-    width: min(1120px, 100% - 32px);
+    width: min(1136px, 100% - 32px);
+    min-height: 100px;
     margin: 0 auto;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
-    padding: 10px 0;
+    gap: 12px;
+    padding-block: 16px;
+    border-bottom: 2px solid var(--ink);
 }
-.brand { color: #fff; text-decoration: none; font-weight: 700; font-size: 16px; }
-.brand-by { font-size: 12.5px; color: rgba(255, 255, 255, .85); }
+.topbar h1 { margin: 0; font-size: 2rem; letter-spacing: -.035em; line-height: 1.25; color: var(--blue-dark); }
+.topbar p { margin: 4px 0 0; font-size: .875rem; color: var(--ink-3); }
+.dit-link {
+    width: 50px;
+    height: 50px;
+    flex: none;
+    background: white;
+    border-radius: 4px;
+    display: grid;
+    place-content: center;
+    overflow: hidden;
+}
+.dit-link img { width: 84px; height: 84px; max-width: none; transform: translateY(2px); }
+:where(button, a, summary, [tabindex]):focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 
 /* ---------- ページ ---------- */
 .page {
-    width: min(1120px, 100% - 32px);
+    width: min(1136px, 100% - 32px);
     margin: 0 auto;
     padding-block: 24px 40px;
     flex: 1;
 }
-
-.intro { margin-bottom: 18px; }
-.intro h1 { margin: 0 0 6px; font-size: 22px; line-height: 1.4; }
-.intro p { margin: 0; color: var(--ink-2); font-size: 14px; max-width: 800px; }
 
 /* ---------- タブ ---------- */
 .source-switch {
@@ -110,28 +130,28 @@ a { color: var(--blue-dark); }
 .workspace {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 340px;
-    gap: 16px;
+    gap: 32px;
     align-items: start;
 }
 .work-main { display: grid; gap: 16px; min-width: 0; }
 
 .panel, .output, .reflist, .rules {
     background: var(--paper);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
-.panel { display: none; padding: 20px; }
+.panel { display: none; padding: 8px 0; }
 .panel.is-active { display: block; }
 
 .panel-head h2, .output-head h2, .reflist-head h2, .rules h2 {
-    font-size: 17px;
+    font-size: 19px;
     margin: 0;
     line-height: 1.4;
 }
 .panel-head p { margin: 8px 0 0; color: var(--ink-2); font-size: 13.5px; }
 .panel-head { margin-bottom: 14px; }
 
-.fetch-row { display: flex; gap: 8px; }
+.fetch-row { display: flex; gap: 10px; padding: 14px; background: var(--paper-2); border-block: 1px solid var(--line); }
 .fetch-row input { flex: 1; min-width: 0; }
 
 input[type="text"], input[type="url"], textarea {
@@ -239,11 +259,11 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 .field-wide { grid-column: span 6; }
 .field-narrow { grid-column: span 2; }
 .field-label { font-size: 13.5px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 6px; }
-.field-label em { font-style: normal; font-size: 11px; font-weight: 700; color: #fff; background: var(--err); border-radius: 3px; padding: 0 5px; line-height: 1.6; }
+.field-label em { font-style: normal; font-size: 11px; font-weight: 700; color: var(--err); background: var(--err-soft); border-radius: 3px; padding: 0 5px; line-height: 1.6; }
 .field small { font-size: 12px; color: var(--ink-3); }
 
 /* ---------- 出力 ---------- */
-.output { padding: 20px; }
+.output, .rules { padding: 20px 0; border-top: 1px solid var(--line); }
 .output-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .output-note { font-size: 12.5px; color: var(--ink-3); }
 .citation {
@@ -253,7 +273,7 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
     border-radius: 4px;
     background: var(--blue-soft);
     border: 1px solid var(--blue);
-    word-break: break-all;
+    word-break: normal;
     overflow-wrap: anywhere;
     min-height: 54px;
 }
@@ -264,7 +284,7 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 
 /* ---------- 参考文献リスト ---------- */
 .work-side { position: sticky; top: 12px; }
-.reflist { padding: 16px; }
+.reflist { padding: 8px 0; }
 .reflist-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .count { font-size: 12.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .reflist-help { margin: 6px 0 10px; font-size: 12.5px; color: var(--ink-3); }
@@ -283,7 +303,7 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 }
 .ref-item.is-editing { border-color: var(--blue); }
 .ref-num { color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.ref-text { word-break: break-all; overflow-wrap: anywhere; cursor: text; }
+.ref-text { word-break: normal; overflow-wrap: anywhere; cursor: text; }
 .ref-text[contenteditable="true"] { outline: 2px solid var(--blue); border-radius: 3px; padding: 0 3px; background: var(--paper); }
 .ref-tools { display: flex; gap: 0; flex-wrap: wrap; justify-content: flex-end; max-width: 52px; }
 .ref-tools button {
@@ -303,19 +323,19 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 .bulk-body { margin-top: 8px; display: grid; gap: 8px; }
 .bulk-body[hidden] { display: none; }
 .bulk-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; color: var(--ink-2); }
-.bulk-log li { display: flex; gap: 6px; align-items: flex-start; word-break: break-all; }
+.bulk-log li { display: flex; gap: 6px; align-items: flex-start; word-break: normal; }
 .bulk-log li.is-ok { color: var(--ok); }
 .bulk-log li.is-fail { color: var(--err); }
 .bulk-log .icon { margin-top: 3px; }
 
 /* ---------- 出力形式 ---------- */
-.rules { margin-top: 20px; padding: 20px; }
+.rules { margin-top: 20px; }
 .rule-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
 .rule { padding: 12px 14px; border-radius: 4px; background: var(--paper-2); border: 1px solid var(--line); min-width: 0; }
 .rule h3 { margin: 0 0 6px; font-size: 14px; display: flex; align-items: center; gap: 6px; }
 .rule h3 .icon { color: var(--blue); }
 .rule code { display: block; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: var(--ink-2); background: var(--paper); border: 1px solid var(--line); border-radius: 3px; padding: 5px 8px; line-height: 1.6; }
-.rule p { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); word-break: break-all; }
+.rule p { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); word-break: normal; }
 .about { margin-top: 12px; font-size: 14px; color: var(--ink-2); }
 .about summary { cursor: pointer; font-weight: 700; color: var(--ink); }
 .about p { margin: 8px 0 0; }
@@ -323,7 +343,7 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 .bookmarklet { display: inline-block; padding: 6px 12px; border-radius: 4px; background: var(--blue-soft); color: var(--blue-dark); font-weight: 700; text-decoration: none; border: 1px dashed var(--blue); cursor: grab; }
 
 /* ---------- フッター / トースト ---------- */
-.footer { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; width: min(1120px, 100% - 32px); margin: 0 auto; padding: 14px 0; font-size: 12.5px; color: var(--ink-3); border-top: 1px solid var(--line); }
+.footer { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; width: min(1136px, 100% - 32px); margin: 0 auto; padding: 14px 0; font-size: 12.5px; color: var(--ink-3); border-top: 1px solid var(--line); }
 
 .toast {
     position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
@@ -332,15 +352,21 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 }
 .toast[hidden] { display: none; }
 
+.output-note.invalid { color: var(--err); font-weight: 700; }
+.privacy { color: var(--ink-3); font-size: .875rem; }
+@media (max-width: 760px) { .source-hint { display: none; } }
+@media (max-width: 365px) { .source-btn .icon { display: none; } }
+
 /* ---------- レスポンシブ ---------- */
 @media (max-width: 900px) {
-    .workspace { grid-template-columns: 1fr; }
+    .workspace { grid-template-columns: minmax(0, 1fr); }
     .work-side { position: static; }
     .rule-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 640px) {
-    .brand-by { display: none; }
+    .topbar h1 { font-size: clamp(17px, 5.5vw, 22px); }
+    .topbar p { font-size: 12px; }
     .source-switch { gap: 0; }
     .source-btn { flex: 1; justify-content: center; padding: 10px 6px; font-size: 14px; }
     .source-hint { display: none; }
@@ -348,7 +374,10 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
     .fetch-row .btn { width: 100%; }
     .field, .field-wide, .field-narrow { grid-column: span 6; }
     .output-actions .btn-ghost { margin-left: 0; }
-    .panel, .output, .reflist, .rules { padding: 14px; }
+    .fetch-row { padding: 10px; }
+    .source-btn { white-space: nowrap; }
+    .source-btn:last-child { flex: 1.35; }
+    input[type], textarea { font-size: 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
