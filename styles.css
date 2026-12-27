@@ -188,6 +188,7 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 .btn-primary:not(:disabled):hover { background: var(--blue-dark); border-color: var(--blue-dark); }
 .btn-secondary { background: var(--paper); color: var(--blue-dark); border-color: var(--blue); }
 .btn-secondary:not(:disabled):hover { background: var(--blue-soft); }
+.btn[hidden] { display: none; }
 .btn-ghost { background: transparent; color: var(--ink-2); border-color: var(--line-strong); }
 .btn-ghost:not(:disabled):hover { background: var(--paper-2); }
 .btn.is-busy { position: relative; color: transparent !important; }

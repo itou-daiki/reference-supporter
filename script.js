@@ -1209,7 +1209,9 @@ function updatePreview() {
     $('add-btn').disabled = !ready;
 }
 
+const clearedFields = new Map();
 function switchSource(source) {
+    $("restore-fields").hidden = !clearedFields.has(source);
     state.source = source;
     document.querySelectorAll('.source-btn').forEach(btn => {
         const active = btn.dataset.source === source;
@@ -1727,7 +1729,32 @@ function init() {
         if (text && await copyText(text)) showToast('コピーしました');
     });
     $('add-btn').addEventListener('click', addToList);
+    function captureFields(source) {
+        const query = $('panel-' + source).querySelector('.fetch-row input');
+        return [query, ...Object.values(SOURCES[source].fields).map($)].map(el=>[el,el.value,el.classList.contains('is-filled-auto')]);
+    }
+    $('restore-fields').addEventListener('click', () => {
+        const source = state.source;
+        const previous = clearedFields.get(source);
+        if (!previous) return;
+        if (captureFields(source).some(([el,value]) => value && el.id !== 'web-date')
+            && !confirm('現在の入力を、クリア前の内容に戻しますか？')) return;
+        invalidateRequest(source);
+        for(const [el,value,auto] of previous.values) {
+            el.value = value;
+            el.classList.toggle('is-filled-auto', auto);
+        }
+        if (source==='paper') setPaperVariants(previous.variants);
+        clearedFields.delete(source);
+        $('restore-fields').hidden = true;
+        updatePreview();
+    });
     $('reset-btn').addEventListener('click', () => {
+        const values = captureFields(state.source);
+        if (values.some(([el,value])=>value && (el.id!=='web-date'||value!==getCurrentDateString()))) {
+            clearedFields.set(state.source, {values, variants: state.paperVariants});
+            $('restore-fields').hidden = false;
+        }
         invalidateRequest(state.source);
         clearFields(state.source);
         const notice = { book: 'book-notice', paper: 'paper-notice', website: 'web-notice' }[state.source];
