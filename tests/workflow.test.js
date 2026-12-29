@@ -107,3 +107,165 @@ test('一括取り込みは成功分を一度だけ追加し、失敗分を再�
     assert.match(el('ref-list').textContent, /河川調査/);
     assert.equal(el('bulk-input').value, '不正な入力');
 });
+
+test('依頼と異なるDOIは各取得元で除外し、前の論文を再利用しない', async t => {
+    const { window, el, input, select } = app(t);
+    await tick();
+    select('paper');
+    input('paper-title', '前の論文');
+    input('paper-authors', '前の著者');
+    input('paper-journal', '前の雑誌');
+    input('paper-year', '2018');
+    window.fetch = async url => {
+        if (url.includes('cir.nii')) return Response.json({items:[{
+            title:'別の論文', 'dc:creator':['著者'], 'dc:identifier':[{'@type':'cir:DOI','@value':'10.1234/other'}]
+        }]});
+        if (url.includes('openalex')) return Response.json({title:'Other', publication_year:2022, doi:'https://doi.org/10.1234/other'});
+        return Response.json({message:{title:['Other paper'], DOI:'10.1234/other', author:[{family:'A'}]}});
+    };
+    input('paper-query', '10.1234/work');
+    el('paper-fetch-btn').click();
+    await tick();
+    assert.match(el('paper-notice').textContent, /DOI.*一致/);
+    assert.equal(el('paper-title').value, '');
+    assert.equal(el('add-btn').disabled, true);
+    window.confirm = () => true;
+    el('restore-fields').click();
+    assert.equal(el('paper-title').value, '前の論文');
+    el('bulk-toggle').click();
+    input('bulk-input','10.1234/work');
+    el('bulk-run-btn').click();
+    await tick();
+    assert.match(el('bulk-log').textContent, /DOI.*一致/);
+    assert.equal(el('ref-count').textContent, '0 件');
+});
+
+test('同じ書名・出版社でも異なるISBNを混ぜず、照合できない版で著者を補完しない', async t => {
+    const { window, el, input } = app(t);
+    await tick();
+    window.HTMLElement.prototype.scrollIntoView = () => {};
+    const edition = (isbn, authors) => ({volumeInfo:{title:'練習本',publisher:'練習社',publishedDate:'2020',authors,
+        industryIdentifiers:[{type:'ISBN_13', identifier:isbn}]}});
+    window.fetch = async url => {
+        if (!url.includes('googleapis')) throw new Error('offline');
+        return Response.json({items:[edition('9784297100339',[]),edition('9784297100346',['別の著者'])]});
+    };
+    input('book-query','練習本');
+    el('book-search-btn').click();
+    await tick();
+    assert.equal(el('book-results').children.length, 2);
+    input('book-query','4-297-10033-9');
+    el('book-search-btn').click();
+    await tick();
+    assert.equal(el('book-results').children.length, 1);
+    assert.match(el('book-results').textContent,/9784297100339/);
+    assert.equal(el('book-authors').value,'');
+    assert.equal(el('add-btn').disabled,true);
+    input('book-query','9784297100338');
+    el('book-search-btn').click();
+    await tick();
+    assert.match(el('book-notice').textContent,/ISBN.*正しく/);
+});
+
+test('和英の同一DOIを二重に登録せず、著者順・同名・欠落と原典を再読込後にも確認できる', async t => {
+    const {window, el, input, select} = app(t);
+    await tick();
+    select('paper');
+    window.fetch = async url => {
+        if (url.includes('cir.nii')) return Response.json({items:[{
+            title:'水の観察', 'dc:creator':['例 太郎','高橋 花子'], 'prism:doi':'10.1234/one',
+            'prism:publicationName':'練習誌', 'prism:publicationDate':'2021'
+        }]});
+        if (url.includes('crossref')) return Response.json({message:{
+            title:['Water'], DOI:'10.1234/ONE', author:[{family:'Rei',given:'T.'},{family:'Takahashi',given:'H.'}],
+            'container-title':['Journal'],issued:{'date-parts':[[2021]]}
+        }});
+        throw new Error('offline');
+    };
+    input('paper-query','10.1234/one');
+    el('paper-fetch-btn').click();
+    await tick();
+    assert.match(el('citation-preview').textContent,/例太郎・高橋花子/);
+    el('add-btn').click();
+    el('paper-lang').querySelector('[data-lang=en]').click();
+    assert.match(el('citation-preview').textContent,/Rei T\.・Takahashi H\./);
+    el('add-btn').click();
+    assert.equal(el('ref-count').textContent,'1 件');
+    assert.match(el('output-review').textContent,/同じDOI/);
+    el('reset-btn').click();
+    for (const [key,value] of Object.entries({title:'練習', authors:'青木・例 太郎', year:'2021',journal:'紀要'})) input('paper-'+key,value);
+    el('add-btn').click();
+    window.loadList();
+    window.renderList();
+    const list=el('ref-list');
+    assert.match(list.textContent,/例太郎.*同名|同名.*例太郎/);
+    assert.match(list.textContent,/巻・号・ページ/);
+    assert.equal(list.querySelector('a').href,'https://doi.org/10.1234/one');
+    assert.match(list.textContent,/未照合/);
+});
+
+test('本文番号と一覧は並べ替え・再読込・削除・追加の後も対応し、欠番と未引用を検出する', async t => {
+    const {window,el,input} = app(t);
+    await tick();
+    const copies=[];
+    window.navigator.clipboard={writeText:async value => copies.push(value)};
+    window.localStorage.setItem('reference-supporter.list.v1', JSON.stringify([{type:'book',text:'旧版の文献'}]));
+    window.loadList();
+    window.renderList();
+    input('book-authors','例子');
+    input('book-year','2021');
+    input('book-publisher','練習社');
+    input('book-title','資料');
+    el('add-btn').click();
+    const rows=el('ref-list').children;
+    rows[1].querySelector('[data-act=cite]').click();
+    rows[1].querySelector('[data-act=up]').click();
+    window.loadList();
+    window.renderList();
+    el('copy-numbered').click();
+    assert.deepEqual(copies,['[2]', '[2] 例子(2021), 資料, 練習社\n[1] 旧版の文献']);
+    rows[0].querySelector('[data-act=delete]').click();
+    window.loadList();
+    window.renderList();
+    input('book-title','別の資料');
+    el('add-btn').click();
+    input('body-text','文献[1]。再度［１］、削除した[2]。');
+    assert.match(el('body-result').textContent,/一覧にない.*\[2\]/);
+    assert.match(el('body-result').textContent,/本文にない.*\[3\]/);
+    input('body-text','A［１］ B[3] 再び[1]');
+    assert.match(el('body-result').textContent,/2件.*一致/);
+    assert.doesNotMatch(window.localStorage.getItem('reference-supporter.list.v1'), /再び/);
+});
+
+test('ISBNが一致して全項目がある本は、別のサービスが止まっていても選べる', async t => {
+    const {window, el, input} = app(t);
+    await tick();
+    window.HTMLElement.prototype.scrollIntoView = () => {};
+    const pending = Promise.withResolvers();
+    t.after(() => pending.reject(new Error('offline')));
+    window.fetch = url => url.includes('openbd')
+        ? Promise.resolve(Response.json([{summary:{isbn:'9784297100339', title:'練習本', author:'例子', publisher:'練習社', pubdate:'2020'}}]))
+        : pending.promise;
+    input('book-query','9784297100339');
+    el('book-search-btn').click();
+    await tick();
+    assert.equal(el('book-title').value,'練習本');
+    assert.equal(el('add-btn').disabled, false);
+});
+
+test('ISBNの区切り位置や全角表記で版を変えず、どの1桁の誤りも検出する', async t=>{
+    const {window}=app(t);
+    await tick();
+    for(const [original,expected] of [['4297100339','9784297100339'],['9784297100339','9784297100339'],['080442957X','9780804429573']]) {
+        for(let i=0;i<original.length;i++){
+            const separated = original.slice(0,i)+'-'+original.slice(i);
+            assert.equal(window.isbnKey(separated),expected);
+            assert.equal(window.isbnKey(separated.replace(/\d/g, d=>String.fromCharCode(d.charCodeAt(0)+0xfee0))),expected);
+            for(const d of '0123456789X'){
+                if(d===original[i])continue;
+                const changed=original.slice(0,i)+d+original.slice(i+1);
+                assert.equal(window.isbnKey(changed),null,changed);
+            }
+        }
+    }
+});

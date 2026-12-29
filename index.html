@@ -3,11 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="color-scheme" content="light dark">
+    <meta name="color-scheme" content="light">
     <title>引用参考文献作成ツール</title>
     <meta name="description" content="書籍・論文・Webサイトの参考文献を、ISBN・DOI・URLから自動で取得して統一形式に整えるツール">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231e90ff'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='white' font-family='serif' font-weight='700'>“</text></svg>">
-    <link rel="stylesheet" href="styles.css?v=20261229">
+    <link rel="stylesheet" href="styles.css?v=20261229r2">
 </head>
 <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -58,7 +58,7 @@
                 <section class="panel is-active" id="panel-book" data-panel="book">
                     <div class="panel-head">
                         <h2>書籍を探す</h2>
-                        <p>ISBN または書名で検索するか、下の欄に直接入力してください。</p>
+                        <p>裏表紙のISBN（本の番号）か書名で検索し、本の巻末にある奥付と見比べます。直接入力もできます。</p>
                     </div>
                     <form class="fetch-row" id="book-form" autocomplete="off">
                         <label class="sr-only" for="book-query">ISBN または書名</label>
@@ -104,7 +104,7 @@
 
                     <div class="fields" id="paper-fields">
                         <div class="field-grid">
-                            <label class="field"><span class="field-label">著者名 <em>必須</em></span><input id="paper-authors" type="text" placeholder="例: 豆田町子"><small>複数の著者は「・」で区切ります</small></label>
+                            <label class="field field-wide"><span class="field-label">著者名 <em>必須</em></span><input id="paper-authors" type="text" placeholder="例: 豆田町子・山田太郎"><small>原論文の順に「・」で全員を区切ります</small></label>
                             <label class="field field-wide"><span class="field-label">論文タイトル <em>必須</em></span><input id="paper-title" type="text" placeholder="例: 大分川の水質"></label>
                             <label class="field"><span class="field-label">雑誌名 <em>必須</em></span><input id="paper-journal" type="text" placeholder="例: 水の友"></label>
                             <label class="field field-narrow"><span class="field-label">巻</span><input id="paper-volume" type="text" inputmode="numeric" placeholder="50"></label>
@@ -144,10 +144,11 @@
                 <!-- 出力 -->
                 <section class="output" aria-live="polite">
                     <div class="output-head">
-                        <h2>できあがった参考文献</h2>
+                        <h2>参考文献のプレビュー</h2>
                         <span class="output-note" id="output-note">項目を入力すると、ここに表示されます</span>
                     </div>
                     <div class="citation" id="citation-preview" tabindex="0"><span class="placeholder">まだ項目が入力されていません</span></div>
+                    <div id="output-review" class="review"></div>
                     <div class="output-actions">
                         <button class="btn btn-primary" id="copy-btn" type="button" disabled>
                             <svg class="icon"><use href="#i-copy"/></svg><span>コピー</span>
@@ -155,6 +156,7 @@
                         <button class="btn btn-secondary" id="add-btn" type="button" disabled>
                             <svg class="icon"><use href="#i-plus"/></svg><span>リストに追加</span>
                         </button>
+                        <button class="btn btn-secondary" id="replace-entry" type="button" hidden></button>
                         <button class="btn btn-ghost" id="reset-btn" type="button">入力をクリア</button>
                         <button class="btn btn-ghost" id="restore-fields" type="button" hidden>消した入力を戻す</button>
                     </div>
@@ -168,17 +170,26 @@
                         <h2>参考文献リスト</h2>
                         <span class="count" id="ref-count">0 件</span>
                     </div>
-                    <p class="reflist-help">このブラウザに保存されます。文献を選ぶと内容を編集できます。</p>
+                    <p class="reflist-help">このブラウザに保存されます。文献の文字を選ぶと修正できます。</p>
+                    <p id="number-help" hidden>本文の引用箇所に番号を貼り、末尾に番号付きの一覧を貼ります。並べ替えても番号は変わりません。</p>
                     <ol class="reflist-items" id="ref-list"></ol>
-                    <p class="reflist-empty" id="ref-empty">まだ追加された文献はありません。</p>
+                    <p class="reflist-empty" id="ref-empty">「リストに追加」で、本文に貼る引用番号と文献一覧を作れます。</p>
                     <div class="reflist-actions">
+                        <button class="btn btn-primary" id="copy-numbered" type="button" disabled>番号付きで一覧をコピー</button>
                         <button class="btn btn-secondary" id="copy-all-btn" type="button" disabled>
-                            <svg class="icon"><use href="#i-copy"/></svg><span>すべてコピー</span>
+                            <svg class="icon"><use href="#i-copy"/></svg><span>番号なしでコピー</span>
                         </button>
                         <button class="btn btn-secondary" id="download-btn" type="button" disabled>テキストで保存</button>
                         <button class="btn btn-secondary" id="ai-list" type="button" disabled aria-haspopup="dialog">ChatGPTでリストを点検</button>
                         <button class="btn btn-ghost" id="clear-list-btn" type="button" disabled>すべて削除</button>
                     </div>
+                    <details id="body-check">
+                        <summary>本文と一覧の番号を点検</summary>
+                        <label for="body-text">本文だけを貼り付けます。例「雨量は増えた[1]。」</label>
+                        <textarea id="body-text" rows="3" spellcheck="false" autocomplete="off" placeholder="本文は保存・送信しません"></textarea>
+                        <p id="body-result" role="status"></p>
+                        <button type="button" class="btn btn-ghost" id="clear-body">本文を消す</button>
+                    </details>
                     <div class="bulk">
                         <button class="bulk-toggle" id="bulk-toggle" type="button" aria-expanded="false">
                             <svg class="icon"><use href="#i-plus"/></svg><span>URL・DOI・ISBN をまとめて取り込む</span>
@@ -247,17 +258,17 @@
             <label for="ai-source" id="ai-label"></label>
             <textarea id="ai-source" rows="2" spellcheck="false"></textarea>
             <button type="button" id="ai-use-fields" hidden>入力欄の情報を使う</button>
-            <p id="ai-privacy">公開資料の情報だけを使ってください。「ChatGPTに渡す」を押すと、依頼文が自動送信されたり、URLや履歴に残ったりする場合があります。個人情報・非公開のリンクは含めないでください。</p>
+            <p id="ai-privacy">公開資料だけを使い、個人情報や共有用リンクは除いてください。依頼文を確認し、ChatGPTに自分で貼り付けて送信します。</p>
             <p id="ai-error" role="status"></p>
+            <details id="ai-details" open>
+                <summary>依頼文の全文</summary>
+                <textarea id="ai-prompt" aria-label="ChatGPTへの依頼文" rows="5" readonly></textarea>
+            </details>
             <div class="ai-actions">
-                <button type="button" id="ai-open" class="btn btn-primary">ChatGPTに渡す ↗</button>
+                <button type="button" id="ai-open" class="btn btn-primary">コピーしてChatGPTを開く ↗</button>
                 <button type="button" id="ai-copy" class="btn btn-secondary">依頼文をコピー</button>
             </div>
             <p id="ai-status" role="status"></p>
-            <details id="ai-details">
-                <summary>依頼文を確認する</summary>
-                <textarea id="ai-prompt" aria-label="ChatGPTへの依頼文" rows="7" readonly></textarea>
-            </details>
             <section id="ai-return">
                 <label for="ai-reply">回答を入力欄に戻す（任意）</label>
                 <p>回答の「コードをコピー」を押し、下に貼り付けます。書誌データを含む回答全体も使えます。</p>
@@ -276,7 +287,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-    <script src="script.js?v=20261228r1"></script>
-    <script src="chatgpt.js?v=20261229"></script>
+    <script src="script.js?v=20261229r2"></script>
+    <script src="chatgpt.js?v=20261229r2"></script>
 </body>
 </html>

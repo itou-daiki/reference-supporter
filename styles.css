@@ -46,20 +46,6 @@ a { color: var(--blue-dark); }
 .icon { width: 1.1em; height: 1.1em; flex: none; display: inline-block; vertical-align: -.18em; }
 
 /* ---------- ヘッダー ---------- */
-@media (prefers-color-scheme: dark) {
-    :root {
-        color-scheme: dark;
-        --bg: #111b29; --paper: var(--bg); --paper-2: #1c2b3d;
-        --ink: #f2f6fb; --ink-2: #d8e1eb; --ink-3: #b4c3d4;
-        --line: #364a60; --line-strong: #71849b;
-        --blue: #7dbbff; --blue-dark: #97ceff; --blue-soft: #1a3654;
-        --ok: #adf1bb; --ok-soft: #15382c;
-        --warn: #ffdc99; --warn-soft: #41301a;
-        --err: #ffa8a8; --err-soft: #452328;
-    }
-    body .btn-primary, body .lang-switch button.is-active { color: var(--bg); }
-}
-
 .topbar-inner {
     width: min(1136px, 100% - 32px);
     min-height: 100px;
@@ -303,7 +289,7 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
     line-height: 1.6;
 }
 .ref-item.is-editing { border-color: var(--blue); }
-.ref-num { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ref-num { color: var(--blue-dark); font-weight: 700; font-variant-numeric: tabular-nums; }
 .ref-text { word-break: normal; overflow-wrap: anywhere; cursor: text; }
 .ref-text[contenteditable="true"] { outline: 2px solid var(--blue); border-radius: 3px; padding: 0 3px; background: var(--paper); }
 .ref-tools { display: flex; gap: 0; flex-wrap: wrap; justify-content: flex-end; max-width: 52px; }
@@ -317,6 +303,32 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 .reflist-empty { margin: 0; font-size: 13px; color: var(--ink-3); padding: 12px; border: 1px dashed var(--line-strong); border-radius: 4px; text-align: center; }
 .reflist-empty[hidden] { display: none; }
 .reflist-actions { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+#number-help, .review, #body-check { font-size: 14px; line-height: 1.6; }
+#number-help { color: var(--ink-2); margin: 0 0 12px; }
+.work-side, .ref-item, .ref-text, .review { min-width: 0; }
+.reflist-items { grid-template-columns: minmax(0, 1fr); }
+.ref-item { grid-template-columns: auto minmax(0, 1fr) auto; font-size: 14px; }
+.ref-tools { max-width: 64px; }
+.ref-tools button { width: 32px; height: 32px; }
+[data-act="cite"], .ref-item .review { grid-column: 1 / -1; }
+[data-act="cite"] {
+    justify-self: start; padding: 5px 9px; cursor: pointer;
+    background: var(--blue-soft); color: var(--blue-dark); border: 0;
+    border-radius: 4px; font: inherit; font-weight: 700;
+}
+[data-act="cite"]:hover { text-decoration: underline; }
+#output-review:not(:empty) { margin-top: 10px; }
+.review { overflow-wrap: anywhere; color: var(--ink-2); }
+.review p { color: var(--warn); margin: 3px 0; }
+.review summary, #body-check summary { cursor: pointer; padding: 5px 0; color: var(--blue-dark); font-weight: 600; }
+.review.checked summary, #body-result { color: var(--ok); }
+.review label { display: flex; gap: 7px; align-items: center; padding: 6px 0; cursor: pointer; }
+.review input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
+#body-check { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 6px; }
+#body-check textarea { display: block; margin-top: 6px; }
+#body-result { white-space: pre-line; margin: 6px 0; }
+#body-result.invalid { color: var(--warn); }
+#copy-numbered { width: 100%; }
 
 .bulk { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 .bulk-toggle { appearance: none; border: 0; background: transparent; color: var(--blue-dark); font: inherit; font-weight: 700; font-size: 13.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; }
@@ -348,6 +360,7 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 
 .toast {
     position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+    width: max-content; max-width: calc(100% - 24px); pointer-events: none;
     background: #333; color: #fff; padding: 8px 14px; border-radius: 4px;
     font-size: 13.5px; z-index: 50; display: inline-flex; align-items: center; gap: 8px;
 }
@@ -362,6 +375,8 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 @media (max-width: 900px) {
     .workspace { grid-template-columns: minmax(0, 1fr); }
     .work-side { position: static; }
+    .reflist-items { max-height: 75vh; }
+    .toast { top: 10px; bottom: auto; }
     .rule-grid { grid-template-columns: 1fr; }
 }
 
@@ -378,6 +393,9 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
     .fetch-row { padding: 10px; }
     .source-btn { white-space: nowrap; }
     .source-btn:last-child { flex: 1.35; }
+    .reflist-actions .btn { flex: auto; font-size: 14px; padding-inline: 8px; }
+    .result-item { grid-template-columns: minmax(0, 1fr); }
+    .result-source { white-space: normal; justify-self: start; }
     input[type], textarea { font-size: 16px; }
 }
 
@@ -423,7 +441,7 @@ body:has(#ai-dialog[open]) { overflow: hidden; }
 .ai-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .ai-body summary, #ai-use-fields { cursor: pointer; font: inherit; font-weight: 600; color: var(--blue-dark); padding: 5px 0; }
 #ai-use-fields { border: 0; background: transparent; text-decoration: underline; text-underline-offset: 3px; }
-#ai-prompt { background: var(--paper-2); }
+#ai-prompt { background: var(--paper-2); margin: 3px 0 12px; }
 #ai-privacy { font-size: 13px; }
 #ai-error, #ai-result.invalid { color: var(--err); }
 #ai-return, #ai-list-tip { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 16px; }
@@ -450,7 +468,7 @@ body:has(#ai-dialog[open]) { overflow: hidden; }
 #ai-changes tr > :last-child { background: var(--blue-soft); color: var(--blue-dark); font-weight: 700; }
 #ai-changes td.will-clear { background: var(--warn-soft); color: var(--warn); }
 #ai-confirm #ai-evidence { margin-block: 12px; overflow-wrap: anywhere; }
-#ai-result:not(.invalid):not(:empty) { border-inline-start: 3px solid var(--blue); font-size: 16px; color: var(--ink); }
+#ai-result:not(.invalid):not(:empty) { white-space: pre-line; font-size: 16px; color: var(--ink); }
 @media (max-width: 460px) {
     #ai-changes :is(th, td) { padding: 6px 4px; }
 }

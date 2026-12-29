@@ -28,6 +28,7 @@ async function setup(t, source='book', width=390) {
     return {p,c,calls};
 }
 async function handoff(p,c,calls) {
+    await p.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.lastCopy=text;}}}));
     await p.click('.ask-ai:visible');
     assert.equal(calls.length,0);
     const prompt = await p.inputValue('#ai-prompt');
@@ -37,7 +38,8 @@ async function handoff(p,c,calls) {
     await tab.waitForLoadState();
     assert.equal(await tab.evaluate(()=>!!window.opener),false);
     assert.equal(calls.length,1);
-    assert.equal(calls[0].searchParams.get('q'),prompt);
+    assert.equal(calls[0].href,'https://chatgpt.com/');
+    assert.equal(await p.evaluate(()=>window.lastCopy),prompt);
     await tab.close();
     return prompt;
 }
@@ -202,4 +204,28 @@ test('論文名だけで相談しても回答と出典のDOIが異なれば反�
     assert.ok(await p.isDisabled('#ai-apply'));
     assert.equal(await p.innerText('#ai-changes'),'');
     assert.equal(await p.inputValue('#paper-pages'),'12-19');
+});
+
+test('本人が依頼文を読んでからコピーし、未確認の共著者や実在を否定する回答は反映できない', async t=>{
+    const {p,c,calls}=await setup(t,'paper',390);
+    await p.fill('#paper-query','10.1234/one');
+    await p.click('.ask-ai:visible');
+    assert.ok(await p.isVisible('#ai-prompt'));
+    assert.match(await p.inputValue('#ai-prompt'),/未確認/);
+    assert.equal(calls.length,0);
+    const data={type:'paper',authors:['甲','乙'],journal:'練習誌',title:'雨',year:'2025',doi:'10.1234/one',evidence:'https://doi.org/10.1234/one'};
+    for(const reply of [JSON.stringify({...data,authors:['甲','未確認']}),JSON.stringify({...data,verified:false}),
+        JSON.stringify({...data,doi:'不正な形式'}),JSON.stringify({...data,unverified:['title']}),
+        'この文献は架空です。\n'+JSON.stringify(data)]){
+        await p.fill('#ai-reply',reply);
+        assert.ok(await p.isDisabled('#ai-apply'));
+        assert.ok(!await p.isVisible('#ai-checked'),reply);
+    }
+    await p.fill('#ai-reply',JSON.stringify(data));
+    assert.match(await p.innerText('#ai-result'),/未確認.*巻・号・ページ/);
+    await p.check('#ai-checked');
+    await p.click('#ai-apply');
+    await p.click('#add-btn');
+    assert.match(await p.innerText('#ref-list'),/10.1234\/one/);
+    assert.equal(calls.length,0);
 });
