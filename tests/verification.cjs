@@ -89,7 +89,7 @@ for (const width of [1280, 390, 320]) {
         await p.fill('#body-text','観察した'+n+'。前の資料［１］');
         assert.match(await p.innerText('#body-result'),/一致/);
         const result=await copy('#copy-numbered');
-        assert.equal(result,'[2] Rei T.・Takahashi H.：Observing Rain, Practice Journal, pp.4-9 (2021)\n[1] 山田明憲(2018), Docker/Kubernetes実践コンテナ開発入門, 技術評論社');
+        assert.equal(result,'[2] Rei T.・Takahashi H.：Observing Rain, Practice Journal, pp.4-9 (2021)　DOI 10.1234/rain\n[1] 山田明憲(2018), Docker/Kubernetes実践コンテナ開発入門, 技術評論社　ISBN 9784297100339');
         const save = p.waitForEvent('download');
         await p.click('#download-btn');
         const file=await save;

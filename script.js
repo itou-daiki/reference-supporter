@@ -194,6 +194,21 @@ function isValidUrl(string) {
     }
 }
 
+function decoded(value) {
+    try { return decodeURIComponent(value); } catch { return value; }
+}
+
+function publicAddress(value) {
+    if (!isValidUrl(value)) return false;
+    const u = new URL(value);
+    const host = u.hostname.replace(/\.$/, '');
+    if (!host.includes('.') || /\.(?:localhost|local|internal|lan)$/i.test(host)) return false;
+    if (/^(?:127|10|0|192\.168|172\.(?:1[6-9]|2\d|3[01])|169\.254)\./.test(host)) return false;
+    const params = decoded(decoded(u.search + u.hash));
+    if (/[\w.+-]+@[\w.-]+\.\w+/.test(params)) return false;
+    return !/[?#&;](?:key|sig|auth|code|[^?#&;=]*(?:token|signature|secret|password|api[-_]?key|credential|session)[^?#&;=]*)=/i.test(params);
+}
+
 
 // ============================================================
 // Webサイト情報解析（ページタイトル・サイト名の抽出）
@@ -636,12 +651,18 @@ function findDoi(text) {
     for (const pattern of patterns) {
         const m = pattern.exec(s);
         if (!m) continue;
-        let doi = m[1].replace(/[?#].*$/, '').replace(/[.,;:\]]+$/, '');
+        let doi = m[1].replace(/[?#].*$/, '').replace(/[.,;:\]。，、）」』】]+$/, '');
         // DOIの一部である対の括弧は残し、引用を囲む閉じ括弧だけを外す。
         while (doi.endsWith(')') && doi.split(')').length > doi.split('(').length) doi = doi.slice(0, -1);
         if (isValidDoi(doi)) return doi;
     }
     return null;
+}
+
+function multipleSources(text) {
+    const value = decoded(text);
+    return (value.match(/10\.\d{4,9}\//g) || []).length > 1 ||
+        (text.match(/https?:\/\//ig) || []).length > 1;
 }
 
 // J-STAGE の記事URLから雑誌コード・巻・号・記事IDを取り出す
@@ -1122,7 +1143,9 @@ function formatPaperCitation(f) {
 }
 
 function formatWebsiteCitation(f) {
-    return `${f.title}, ${f.site}, ${f.url} (${f.date})`;
+    const credit = f.authors ? f.authors + '：' : '';
+    const published = f.published ? ' (' + f.published + ')' : '';
+    return credit + f.title + ', ' + f.site + published + ', ' + f.url + ' (' + f.date + ')';
 }
 
 function getCurrentDateString() {
@@ -1138,27 +1161,67 @@ function getCurrentDateString() {
 
 const SOURCES = {
     book: {
-        fields: { authors: 'book-authors', title: 'book-title', publisher: 'book-publisher', year: 'book-year', edition:'book-edition' },
+        fields: { authors: 'book-authors', title: 'book-title', publisher: 'book-publisher', year: 'book-year', edition:'book-edition', isbn:'book-isbn' },
         required: ['authors', 'title', 'publisher', 'year'],
-        labels: { authors: '著者名', title: '書名', publisher: '出版社', year: '発行年', edition:'版表示' },
+        labels: { authors: '著者名', title: '書名', publisher: '出版社', year: '発行年', edition:'版表示', isbn:'ISBN' },
         format: formatBookCitation
     },
     paper: {
-        fields: { authors: 'paper-authors', title: 'paper-title', journal: 'paper-journal', volume: 'paper-volume', issue: 'paper-issue', pages: 'paper-pages', year: 'paper-year' },
+        fields: { authors: 'paper-authors', title: 'paper-title', journal: 'paper-journal', volume: 'paper-volume', issue: 'paper-issue', pages: 'paper-pages', year: 'paper-year', doi:'paper-doi' },
         required: ['authors', 'title', 'journal', 'year'],
-        labels: { authors: '著者名', title: '論文タイトル', journal: '雑誌名', volume: '巻', issue: '号', pages: 'ページ', year: '発表年' },
+        labels: { authors: '著者名', title: '論文タイトル', journal: '雑誌名', volume: '巻', issue: '号', pages: 'ページ', year: '発表年', doi:'DOI' },
         format: formatPaperCitation
     },
     website: {
-        fields: { title: 'web-title', site: 'web-site', url: 'web-url', date: 'web-date' },
+        fields: { title: 'web-title', site: 'web-site', url: 'web-url', date: 'web-date', authors:'web-authors', published:'web-published' },
         required: ['title', 'site', 'url', 'date'],
-        labels: { title: 'ページタイトル', site: 'サイト名', url: 'URL', date: '閲覧年月日' },
+        labels: { title: 'ページタイトル', site: 'サイト名', url: 'URL', date: '閲覧年月日', authors:'著者・団体名', published:'公開日・更新日' },
         format: formatWebsiteCitation
     }
 };
 
 const STORAGE_KEY = 'reference-supporter.list.v1';
-const state = { source: 'book', list: [], paperVariants: null, origins: {}, nextNumber:1 };
+const state = { source: 'book', list: [], paperVariants: null, origins: {}, queries:{}, editors:{}, nextNumber:1 };
+
+// 手入力の識別子は検索語から推測しない。取得後に別の資料に変わったら紐付けを外す。
+function formOrigin(source, values) {
+    const origin = state.origins[source];
+    if (source === 'book' && values.isbn) return {...origin, isbn:isbnKey(values.isbn)};
+    if (source === 'paper' && values.doi) return {...origin, doi:findDoi(values.doi)};
+    return origin;
+}
+
+function fieldChanged(source,key) {
+    invalidateRequest(source);
+    const id = source === 'book' ? 'isbn' : source === 'paper' ? 'doi' : null;
+    const fields = SOURCES[source].fields;
+    $(fields[key]).classList.remove('is-filled-auto');
+    const changedWork = key === 'title' || key === 'year' || key === 'edition';
+    if (id && changedWork && $(fields[id]).value && $(fields[key]).dataset.bound) {
+        $(fields[id]).value = '';
+        $(fields[id]).classList.remove('is-filled-auto');
+        setNotice(source+'-notice','warn','資料が変わる可能性があるため、前の' + id.toUpperCase() + 'を外しました。原典で確認して入力できます。');
+    }
+    if (key === id || key === 'url' || (changedWork && source !== 'website')) {
+        const query = $('panel-'+source).querySelector('.fetch-row input');
+        if (query.value === state.queries[source] && (state.origins[source] || key === id || key === 'url')) {
+            query.value = '';
+            delete state.queries[source];
+        }
+        if (source === 'book') document.querySelectorAll('#book-results .is-selected').forEach(el=>el.classList.remove('is-selected'));
+        delete state.origins[source];
+        if (source === 'paper') setPaperVariants(null);
+    }
+    if (key === id) bindWorkFields(source);
+    updatePreview();
+}
+
+function bindWorkFields(source) {
+    for (const key of ['title','edition','year']) {
+        const id = SOURCES[source].fields[key];
+        if (id) $(id).dataset.bound = $(id).value.trim();
+    }
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -1177,6 +1240,7 @@ function writeFields(source, values, markAuto = true) {
         el.value = values[key] || '';
         el.classList.toggle('is-filled-auto', markAuto && Boolean(values[key]));
     }
+    bindWorkFields(source);
     updatePreview();
 }
 
@@ -1185,6 +1249,7 @@ function clearFields(source) {
     const def = SOURCES[source];
     for (const id of Object.values(def.fields)) {
         $(id).value = '';
+        delete $(id).dataset.bound;
         $(id).classList.remove('is-filled-auto');
     }
     if (source === 'website') $('web-date').value = getCurrentDateString();
@@ -1196,6 +1261,9 @@ function escapeHtml(s) {
 }
 
 function validationError(values) {
+    if (values.isbn && !isbnKey(values.isbn)) return 'ISBNを奥付で確認してください。';
+    if (values.doi && (!findDoi(values.doi) || multipleSources(values.doi) || /\s/.test(values.doi.replace(/^doi\s*[:：]\s*/i,'')))) return 'DOIを1件だけ入力してください。';
+    if (values.published && !/^\d{4}$/.test(values.published) && validationError({date:values.published})) return '公開日・更新日は西暦4桁、または 2024.03.15 の形式で入力してください。';
     if (values.year && !/^[0-9]{4}$/.test(values.year)) return '年を西暦4桁で入力してください。';
     if (values.url && !isValidUrl(values.url)) return 'http:// または https:// で始まる公開URLを入力してください。';
     if (values.date) {
@@ -1212,7 +1280,7 @@ function currentCitation() {
     const def = SOURCES[state.source];
     const values = readFields(state.source);
     const missing = def.required.filter(k => !values[k]);
-    const filled = Object.values(values).some(Boolean);
+    const filled = Object.entries(values).some(([key,value]) => key !== 'date' && value);
     const error = validationError(values);
     return { values, missing, filled, error, text: error || missing.length ? '' : def.format(values) };
 }
@@ -1242,13 +1310,18 @@ function updatePreview() {
     $('add-btn').disabled = !ready;
     const review = $('output-review');
     review.replaceChildren();
-    const item = {type:state.source, values, origin:state.origins[state.source]};
-    const existing = ready && sameEdition(item);
-    $('replace-entry').hidden = !existing || existing.text === text;
+    const item = {type:state.source, values, origin:formOrigin(state.source,values)};
+    const editing = state.editors[state.source]?.item;
+    const existing = editing || (ready && sameEdition(item));
+    $('cancel-edit').hidden = !editing;
+    $('add-btn').hidden = Boolean(editing);
+    $('replace-entry').hidden = !editing && (!existing || existing.text === text);
+    $('replace-entry').disabled = !ready;
+    if (editing && ready) note.textContent = '[' + editing.number + '] を修正中';
     if (existing) $('replace-entry').textContent = '[' + existing.number + '] をこの表記に変更';
     if (filled) {
         showSource(review, item);
-        if (ready && !state.list.some(entry => entry.text === text && matchIdentifier(item,entry) !== 'different')) {
+        if (ready && !editing && !state.list.some(entry => entry.text === text && matchIdentifier(item,entry) !== 'different')) {
             reviewNotes(item).forEach(message => addReviewNote(review, message));
         }
     }
@@ -1337,6 +1410,10 @@ async function handleBookSearch(event) {
         setNotice('book-notice', 'error', 'ISBN または書名を入力してください。');
         return;
     }
+    if (multipleSources(query) || (isValidUrl(query) && !publicAddress(query))) {
+        setNotice('book-notice','error','ISBNまたは書名を1件だけ入力してください。');
+        return;
+    }
     prepareLookup('book');
     const request = ++revisions.book;
     const btn = $('book-search-btn');
@@ -1387,12 +1464,13 @@ function renderBookResults(results) {
 }
 
 async function selectBook(book, element) {
+    if (readFields('book').title) rememberInput();
     invalidateRequest('book');
     const request = revisions.book;
     document.querySelectorAll('#book-results .result-item').forEach(el => el.classList.remove('is-selected'));
     if (element) element.classList.add('is-selected');
     state.origins.book = bookOrigin(book);
-    writeFields('book', { authors: book.authors.join('・'), title: book.title, publisher: book.publisher, year: book.year, edition:'' });
+    writeFields('book', { authors: book.authors.join('・'), title: book.title, publisher: book.publisher, year: book.year, edition:'', isbn:isbnKey(book.isbn) || '' });
     $('book-fields').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     if (completeness(book) < 3 && book.isbn) {
         // 足りない項目を ISBN で補完（ユーザーが編集した欄は上書きしない）
@@ -1419,6 +1497,10 @@ async function handlePaperFetch(event) {
     const query = cleanText($('paper-query').value);
     if (!query) {
         setNotice('paper-notice', 'error', 'DOI または URL を入力してください。');
+        return;
+    }
+    if (multipleSources(query) || (isValidUrl(query) && !publicAddress(query))) {
+        setNotice('paper-notice','error','公開URLまたはDOIを1件ずつ入力してください。複数の資料には一括取込を使えます。');
         return;
     }
     if (!findDoi(query) && !isValidUrl(query)) {
@@ -1491,8 +1573,8 @@ function applyPaperLanguage(lang) {
 async function handleWebFetch(event) {
     event.preventDefault();
     const url = cleanText($('web-query').value);
-    if (!url || !isValidUrl(url)) {
-        setNotice('web-notice', 'error', 'http(s):// で始まる URL を入力してください。');
+    if (!publicAddress(url) || multipleSources(url)) {
+        setNotice('web-notice', 'error', '個人情報や共有キーを含まない公開URLを1件入力してください。');
         return;
     }
     if (parseJstageUrl(url)) {
@@ -1503,13 +1585,27 @@ async function handleWebFetch(event) {
     const btn = $('web-fetch-btn');
     setBusy(btn, true);
     setNotice('web-notice', 'loading', 'ページを取得しています…');
-    if ($('web-url').value !== url) clearFields('website');
-    writeFields('website', { url, date: getCurrentDateString() }, false);
+    const before = readFields('website');
+    const same = isValidUrl(before.url) && new URL(before.url).href === new URL(url).href;
+    if (!same) {
+        prepareLookup('website');
+        writeFields('website', {url, date:getCurrentDateString()}, false);
+    }
     try {
         const html = await fetchHtmlViaProxy(url);
         if (request !== revisions.website) return;
         const { pageTitle, siteName } = analyzeWebsiteHtml(html, url);
-        writeFields('website', { title: pageTitle, site: siteName, url, date: getCurrentDateString() });
+        const changes = [];
+        const patch = {};
+        for (const [key,value] of Object.entries({title:pageTitle, site:siteName})) {
+            if (!same || !before[key]) patch[key] = value;
+            else if (value && value !== before[key]) changes.push(SOURCES.website.labels[key] + 'の候補「' + value + '」');
+        }
+        writeFields('website',patch);
+        if (changes.length) {
+            setNotice('web-notice','warn','入力済みの内容を残しました。' + changes.join('、') + 'と原典を見比べてください。');
+            return;
+        }
         if (pageTitle) {
             setNotice('web-notice', 'ok', 'ページ情報を取得しました。内容を確認してください。');
         } else {
@@ -1518,8 +1614,7 @@ async function handleWebFetch(event) {
     } catch (error) {
         if (request !== revisions.website) return;
         console.warn(error);
-        writeFields('website', { site: getHostName(url), url, date: getCurrentDateString() });
-        setNotice('web-notice', 'warn', 'ページを取得できませんでした。ページタイトルとサイト名を入力してください。');
+        setNotice('web-notice', 'warn', '取得できませんでした。入力済みの内容はそのままです。ページを開いて不足分を入力してください。');
     } finally {
         if (request === revisions.website) setBusy(btn, false);
     }
@@ -1564,6 +1659,9 @@ function showSource(container, item) {
 
 function matchIdentifier(a, b) {
     if (a.type !== b.type) return '';
+    if (a.type === 'website' && isValidUrl(a.values?.url) && isValidUrl(b.values?.url)) {
+        return new URL(a.values.url).href === new URL(b.values.url).href ? 'URL' : 'different';
+    }
     if (a.origin?.doi && b.origin?.doi) return a.origin.doi.toLowerCase() === b.origin.doi.toLowerCase() ? 'DOI' : 'different';
     if (a.origin?.isbn && b.origin?.isbn) return a.origin.isbn === b.origin.isbn ? 'ISBN' : 'different';
     return '';
@@ -1577,20 +1675,92 @@ function sameEdition(item) {
 }
 
 // 追加と削除の取り消しで同じ基準を使う。書誌の表記だけでは別のISBNやDOIを区別できない。
-function alreadyListed(candidate) {
+function alreadyListed(candidate, except) {
     return state.list.some(item => {
+        if (item === except) return false;
         const id = matchIdentifier(item, candidate);
         return id ? id !== 'different' : item.text === candidate.text;
     });
 }
 
+function openEditor(item) {
+    const type = item.type;
+    if (state.editors[type]) {
+        switchSource(type);
+        showToast('先に修正中の文献を保存するか、修正をやめてください');
+        return;
+    }
+    invalidateRequest(type);
+    switchSource(type);
+    state.editors[type] = {item, fields:captureFields(type), origin:state.origins[type],
+        variants:state.paperVariants, query:state.queries[type], restore:clearedFields.get(type)};
+    if (type === 'paper') setPaperVariants(null);
+    if (type === 'book') $('book-results').hidden = true;
+    const query = item.origin?.isbn || item.origin?.doi || item.values.url || '';
+    $('panel-'+type).querySelector('.fetch-row input').value = query;
+    state.queries[type] = query;
+    state.origins[type] = item.origin;
+    clearedFields.delete(type);
+    updateRestoreButton(type);
+    fillEditor(type,item);
+    setNotice((type==='website'?'web':type)+'-notice','ok','['+item.number+'] を修正中です。番号は変わりません。');
+    $(SOURCES[type].fields.title).focus();
+}
+
+function fillEditor(type,item) {
+    const values = {};
+    for (const key of Object.keys(SOURCES[type].fields)) values[key] = item.values[key] || '';
+    if (type === 'book') values.isbn = item.origin?.isbn || values.isbn;
+    if (type === 'paper') values.doi = item.origin?.doi || values.doi;
+    writeFields(type,values,false);
+}
+
+function leaveEditor(type) {
+    const editor = state.editors[type];
+    if (!editor) return;
+    invalidateRequest(type);
+    delete state.editors[type];
+    for (const [el,value,auto] of editor.fields) {
+        el.value = value;
+        el.classList.toggle('is-filled-auto',auto);
+    }
+    bindWorkFields(type);
+    state.origins[type] = editor.origin;
+    state.queries[type] = editor.query;
+    if (type==='paper') setPaperVariants(editor.variants);
+    if (type==='book') $('book-results').hidden = true;
+    if (editor.restore) clearedFields.set(type,editor.restore);
+    else clearedFields.delete(type);
+    updateRestoreButton(state.source);
+    setNotice((type==='website'?'web':type)+'-notice','','');
+    updatePreview();
+}
+
+// 直前の修正をその資料に限って戻す。原稿・引用箇所・元の入力はブラウザ保存に含めない。
+const previousEntries = new WeakMap();
+function undoEntry(item) {
+    const previous = previousEntries.get(item);
+    if (!previous || alreadyListed(previous,item)) return showToast('同じ文献がすでにあります');
+    if (state.editors[item.type]?.item === item) leaveEditor(item.type);
+    Object.assign(item,previous,{mergedNumbers:item.mergedNumbers, checked:false,previousOrigin:previous.previousOrigin});
+    previousEntries.delete(item);
+    locatorDrafts.delete(item);
+    saveList();
+    renderList();
+}
+
 function replaceEntry() {
     const { text, values } = currentCitation();
-    const item = {type:state.source, origin:state.origins[state.source], values, text};
-    const old = sameEdition(item);
-    if (!old || !text || old.text === text) return;
-    if (!confirm(`本文の番号 [${old.number}] を保って変更しますか？\n\n変更前\n${old.text}\n\n変更後\n${text}`)) return;
-    Object.assign(old, item, { checked:false });
+    const item = {type:state.source, origin:formOrigin(state.source,values), values, text};
+    const old = state.editors[state.source]?.item || sameEdition(item);
+    if (!old || !text || !state.list.includes(old)) return;
+    if (alreadyListed(item,old)) return showToast('別の番号で登録済みです。出典を確認してください');
+    const describe = entry => [entry.text,entry.origin?.doi,entry.origin?.isbn].filter(Boolean).join('　');
+    if (!confirm(`本文の番号 [${old.number}] を保って変更しますか？\n\n変更前\n${describe(old)}\n\n変更後\n${describe(item)}`)) return;
+    if (old.values?.title !== values.title || old.values?.edition !== values.edition || matchIdentifier(old,item)==='different') locatorDrafts.delete(old);
+    previousEntries.set(old,{...old});
+    Object.assign(old, item, { checked:false, previousOrigin:undefined });
+    leaveEditor(item.type);
     saveList();
     renderList();
     showToast('[' + old.number + '] の表記を変更しました');
@@ -1603,7 +1773,8 @@ function authorNames(item) {
 function reviewNotes(item) {
     const notes = [];
     const f = item.values;
-    if (!f) return ['項目ごとの情報がありません。原典で記載漏れを確認してください。'];
+    if (!f) return ['文字だけの文献です。原典で記載漏れを確認してください。'];
+    if (item.type === 'website' && f.site === getHostName(f.url)) notes.push('サイト名はドメイン名です。運営元の表示を確認してください。');
     if (item.type === 'paper') {
         const missing = ['volume','issue','pages'].filter(k => !f[k]).map(k => SOURCES.paper.labels[k]);
         if (missing.length) notes.push(missing.join('・') + 'が空欄です。原論文にあれば追記してください。');
@@ -1624,7 +1795,7 @@ function reviewNotes(item) {
         if (sameTitle && f.edition && other.values.edition && normalizeForCompare(f.edition) !== normalizeForCompare(other.values.edition)) {
             notes.push(label + ' とは別の版です。引用ページは手元の版で確認してください。');
         } else if (sameTitle && id === 'different') {
-            notes.push(label + ' と同じ題名ですが' + (item.type === 'paper' ? 'DOI' : 'ISBN') + 'が異なります。原典を確認してください。');
+            notes.push(label + ' と同じ題名ですが' + ({paper:'DOI',website:'URL',book:'ISBN'})[item.type] + 'が異なります。原典を確認してください。');
         } else if (sameTitle || (f.url && f.url === other.values.url)) {
             notes.push(label + ' と重複の可能性があります。年・版・出典を見比べてください。');
         } else {
@@ -1673,6 +1844,7 @@ function removeReference(item, keep) {
         if (!canMerge(keep,item)) return;
         if (!confirm(`同じ資料・版であることを確認しましたか？\n\n残す [${keep.number}] ${keep.text}\nまとめる [${item.number}] ${item.text}\n\n原稿の [${item.number}] は [${keep.number}] に直し、ページや節を確認してください。`)) return;
     }
+    if (state.editors[item.type]?.item === item) leaveEditor(item.type);
     lastRemoval = { index, item, keep, previous:keep?.mergedNumbers };
     if (keep) keep.mergedNumbers = [...(keep.mergedNumbers || []), item.number, ...(item.mergedNumbers || [])];
     state.list.splice(index,1);
@@ -1698,6 +1870,14 @@ function updateReviews() {
     document.querySelectorAll('#ref-list .review').forEach((box,index) => {
         const item = state.list[index];
         box.replaceChildren();
+        if (previousEntries.has(item)) {
+            const undo = document.createElement('button');
+            undo.type = 'button';
+            undo.dataset.act = 'undo-edit';
+            undo.textContent = '修正前に戻す';
+            undo.addEventListener('click',()=>undoEntry(item));
+            box.append(undo);
+        }
         reviewNotes(item).forEach(message => addReviewNote(box, message));
         if (item.mergedNumbers?.length) {
             const old = item.mergedNumbers.map(n => '[' + n + ']').join(' ');
@@ -1761,6 +1941,7 @@ function loadList() {
 }
 
 function saveList() {
+    assignSuffixes();
     try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state.list));
         localStorage.setItem(STORAGE_KEY + '.next', String(state.nextNumber));
@@ -1771,16 +1952,112 @@ function saveList() {
 
 // 引用箇所は文献の掲載範囲とは別。並べ替え時も行に追随し、保存・相談の対象にはしない。
 const locatorDrafts = new WeakMap();
-function citationMarker(number, value) {
+// 番号は資料ごとに固定。著者年が重なった時の枝番も、削除や並べ替えで詰めない。
+function byAuthor() {
+    return $('citation-style').value === 'author';
+}
+
+function authorYear(item) {
+    const f = item.values;
+    if (!f) return null;
+    const name = f.authors || ('「' + f.title + '」');
+    const year = f.year || f.published?.slice(0,4) || '年不明';
+    return name.replaceAll('（','(').replaceAll('）',')') + '，' + year;
+}
+
+function assignSuffixes() {
+    const groups = new Map();
+    for (const item of state.list) {
+        const label = authorYear(item);
+        if (!label) continue;
+        const key = label.normalize('NFKC').toLowerCase().replace(/\s/g,'');
+        if (item.yearKey !== key) {
+            delete item.yearKey;
+            delete item.suffix;
+            delete item.lastSuffix;
+        }
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(item);
+    }
+    for (const [key,group] of groups) {
+        if (group.length < 2) continue;
+        let next = group.reduce((max,item)=>Math.max(max,item.lastSuffix || 0,item.suffix || 0),0);
+        const used = new Set();
+        for (const item of group.sort((a,b)=>a.number-b.number)) {
+            if (!item.suffix || used.has(item.suffix)) item.suffix = ++next;
+            item.yearKey = key;
+            used.add(item.suffix);
+        }
+        for (const item of group) item.lastSuffix = next;
+    }
+}
+
+function markerLabel(item, author = byAuthor()) {
+    if (!author || !item.values) return '[' + item.number + ']';
+    let suffix = '';
+    for (let n=item.suffix; n>0; n=Math.floor((n-1)/26)) {
+        suffix = String.fromCharCode(97+(n-1)%26) + suffix;
+    }
+    return '（' + authorYear(item) + suffix + '）';
+}
+
+function identifierText(item) {
+    if (item.origin?.doi) return 'DOI ' + item.origin.doi;
+    if (item.origin?.isbn) return 'ISBN ' + item.origin.isbn;
+    return '';
+}
+
+// 出力と照合で同じ書誌を使う。識別子だけを訂正した場合も原稿で追跡できるようにする。
+function entryText(item, author = byAuthor(), includeId = true) {
+    let text = item.text;
+    const f = item.values;
+    if (author && f) {
+        if (item.type === 'book') text = [f.title,f.edition,f.publisher].filter(Boolean).join(', ');
+        if (item.type === 'paper') text = formatPaperCitation(f).slice(f.authors.length+1).replace(/ \(\d{4}\)$/,'');
+        if (item.type === 'website') {
+            text = formatWebsiteCitation({...f,authors:''});
+            if (!f.authors) text = text.slice(f.title.length + 2);
+        }
+    }
+    const id = identifierText(item);
+    return text + (includeId && id ? '　' + id : '');
+}
+
+function listLine(item, author = byAuthor()) {
+    return markerLabel(item,author) + ' ' + entryText(item,author);
+}
+
+function slideCredit(item, value) {
+    const f = item.values;
+    const work = f ? [byAuthor() && !f.authors ? '' : f.title,f.edition].filter(Boolean).join(' ') : item.text;
+    const details = f ? [byAuthor() ? '' : f.authors, byAuthor() ? '' : f.year || f.published,
+        f.publisher || f.journal || f.site, identifierText(item) || f.url || item.origin?.evidence].filter(Boolean) : [];
+    const citation = citationMarker(item,value);
+    return '出典 ' + citation + ' ' + [work,...details].filter(Boolean).join(' / ');
+}
+
+function citationMarker(item, value) {
     const spot = cleanText(value);
     const digits = spot.normalize('NFKC');
     let locator = spot;
     if (/^\d+$/.test(digits)) locator = 'p. ' + digits;
     if (/^\d+\s*[-–—〜~]\s*\d+$/.test(digits)) locator = 'pp. ' + digits;
-    return '[' + number + ']' + (locator ? '（' + locator + '）' : '');
+    return markerLabel(item) + (locator ? '（' + locator + '）' : '');
 }
 
 function renderList() {
+    assignSuffixes();
+    const author = byAuthor();
+    const mixed = author && state.list.some(item=>!item.values);
+    $('number-help').textContent = mixed
+        ? '項目のない文献があります。修正を戻すか、番号に切り替えてください。'
+        : author
+        ? '同じ著者・年は a、b で区別します。追加や訂正後は原稿の表記を点検してください。'
+        : '番号は固定です。引用するページや節を添えられます。';
+    $('copy-numbered').textContent = author ? '著者・年で一覧をコピー' : '番号付きで一覧をコピー';
+    $('copy-all-btn').hidden = author;
+    $('draft-list').placeholder = author ? '（著者，年）で始まる文献を1行に1件' : '[1] で始まる文献を1行に1件';
+    $('body-text').placeholder = author ? '引用した文（著者，2024）（p. 24）。' : '引用した文[1]（p. 24）。';
     const ol = $('ref-list');
     ol.innerHTML = '';
     state.list.forEach((item, index) => {
@@ -1796,15 +2073,34 @@ function renderList() {
             <div class="cite-line">
                 <input type="text" data-act="locator" aria-label="[${item.number}] の引用箇所（ページ・節、任意）" placeholder="例: 48、第2節" maxlength="64" autocomplete="off">
                 <button type="button" data-act="cite">本文用 [${item.number}] をコピー</button>
+            </div>
+            <div class="item-actions">
+                <button type="button" data-act="edit">項目を修正</button>
+                <button type="button" data-act="slide">スライド用にコピー</button>
             </div><div class="review"></div>`;
+        const label = markerLabel(item);
+        if (author) {
+            li.querySelector('.ref-text').textContent = label + ' ' + entryText(item,true,false);
+            li.querySelector('.ref-text').title = 'クリックまたは Enter で項目を修正';
+            li.querySelector('[data-act=cite]').textContent = '本文用にコピー';
+        }
+        const edit = li.querySelector('[data-act=edit]');
+        edit.hidden = !item.values;
+        edit.addEventListener('click',()=>openEditor(item));
+        li.querySelector('[data-act=slide]').addEventListener('click',async()=>{
+            if (await copyText(slideCredit(item,locator.value))) showToast('スライド用の出典をコピーしました');
+        });
+        for (const button of li.querySelectorAll('button')) {
+            button.setAttribute('aria-label', label + ' ' + (button.title || button.textContent));
+        }
         const locator = li.querySelector('[data-act="locator"]');
         locator.value = locatorDrafts.get(item) || '';
         locator.addEventListener('input', () => locatorDrafts.set(item,locator.value));
         li.querySelector('[data-act="cite"]').addEventListener('click', async () => {
-            const marker = citationMarker(item.number, locator.value);
+            const marker = citationMarker(item, locator.value);
             if (await copyText(marker)) showToast(marker + ' をコピーしました');
         });
-        li.querySelector('[data-act="copy"]').addEventListener('click', async () => { if (await copyText(item.text)) showToast('コピーしました'); });
+        li.querySelector('[data-act="copy"]').addEventListener('click', async () => { if (await copyText(author ? listLine(item) : entryText(item))) showToast('コピーしました'); });
         li.querySelector('[data-act="delete"]').addEventListener('click', () => removeReference(item));
         li.querySelector('[data-act="up"]').addEventListener('click', () => moveListItem(index, -1));
         li.querySelector('[data-act="down"]').addEventListener('click', () => moveListItem(index, 1));
@@ -1812,6 +2108,9 @@ function renderList() {
         const textEl = li.querySelector('.ref-text');
         textEl.addEventListener('click', () => {
             if (textEl.isContentEditable) return;
+            if (author && item.values) return openEditor(item);
+            if (state.editors[item.type]?.item === item) return;
+            textEl.textContent = item.text;
             textEl.contentEditable = 'true';
             li.classList.add('is-editing');
             textEl.focus();
@@ -1827,6 +2126,7 @@ function renderList() {
                     showToast('同じ文献があるため変更を取り消しました');
                     return;
                 }
+                if (item.values || !previousEntries.has(item)) previousEntries.set(item,{...item});
                 item.text = next;
                 locator.value = '';
                 locatorDrafts.delete(item);
@@ -1835,8 +2135,7 @@ function renderList() {
                 delete item.origin;
                 item.checked = false;
                 saveList();
-                updateReviews();
-                checkBody();
+                renderList();
                 showToast('変更を保存しました');
             }
             textEl.textContent = item.text;
@@ -1859,9 +2158,9 @@ function renderList() {
     if (lastRemoval) undo.textContent = '[' + lastRemoval.item.number + '] の' + (lastRemoval.keep ? '統合' : '削除') + 'を取り消す';
     $('ref-empty').hidden = state.list.length > 0;
     $('number-help').hidden = state.list.length === 0;
-    $('copy-numbered').disabled = state.list.length === 0;
+    $('copy-numbered').disabled = mixed || state.list.length === 0;
     $('copy-all-btn').disabled = state.list.length === 0;
-    $('download-btn').disabled = state.list.length === 0;
+    $('download-btn').disabled = mixed || state.list.length === 0;
     $('clear-list-btn').disabled = state.list.length === 0;
     $('ai-list').disabled = state.list.length === 0;
     updateReviews();
@@ -1889,7 +2188,7 @@ function addCitationToList(text, type, values, origin) {
 }
 
 function numberedList() {
-    return state.list.map(item => `[${item.number}] ${item.text}`).join('\n');
+    return state.list.map(item => listLine(item)).join('\n');
 }
 
 // 原稿とブラウザの一覧を番号と書誌の両方で照合。行の順序は問わない。
@@ -1905,14 +2204,16 @@ function compareDraft(draft, refs) {
     }
     draft.split(/\r?\n/).forEach((line,i) => {
         if (!line.trim()) return;
-        const match = line.trim().match(/^[\[［]\s*([0-9０-９]+)\s*[\]］]\s*(.+)$/u);
+        const match = line.trim().match(byAuthor()
+            ? /^(（[^（）\n]+，(?:\d{4}|年不明)[a-z]*）)\s*(.+)$/u
+            : /^[\[［]\s*([0-9０-９]+)\s*[\]］]\s*(.+)$/u);
         if (!match) {
-            issues.push((i+1) + '行目は [番号] と書誌を1行で貼ってください。');
+            issues.push((i+1) + '行目は ' + (byAuthor() ? '（著者，年）' : '[番号]') + ' と書誌を1行で貼ってください。');
             return;
         }
-        const n = match[1].normalize('NFKC');
+        const n = byAuthor() ? match[1] : '[' + match[1].normalize('NFKC') + ']';
         if (seen.has(n)) {
-            issues.push('原稿の [' + n + '] が重複しています。');
+            issues.push('原稿の ' + n + ' が重複しています。');
             differences.set(n, {text:'番号が重複しています。'});
             return;
         }
@@ -1921,19 +2222,19 @@ function compareDraft(draft, refs) {
         const citation = key(match[2]);
         const same = byText.get(citation);
         if (current && key(current.text) === citation) {
-            if (!same) issues.push('[' + n + '] と同じ表記の資料があります。版や出典を確認してください。');
+            if (!same) issues.push(n + ' と同じ表記の資料があります。版や出典を確認してください。');
             return;
         }
         differences.set(n, {text:citation, same});
         if (same) {
-            issues.push('原稿 [' + n + '] → 今の一覧 [' + same.number + ']　' + citation);
+            issues.push('原稿 ' + n + ' → 今の一覧 ' + markerLabel(same) + '　' + citation);
         } else {
-            issues.push('原稿 [' + n + ']　' + citation + (current ? '\n今の一覧 [' + n + ']　' + current.text : '（今の一覧にありません）'));
+            issues.push('原稿 ' + n + '　' + citation + (current ? '\n今の一覧 ' + n + '　' + current.text : '（今の一覧にありません）'));
         }
     });
     for (const [n,item] of refs) {
         if (!seen.has(n)) {
-            issues.push('原稿の一覧にない文献　[' + n + '] ' + item.text);
+            issues.push('原稿の一覧にない文献　' + n + ' ' + item.text);
             differences.set(n, {text:'この番号がありません。'});
         }
     }
@@ -1953,7 +2254,7 @@ function showTrace(body, occurrences, refs, merged, differences) {
         const context = document.createElement('span');
         const source = document.createElement('div');
         const before = body.slice(Math.max(0,match.index-40),match.index).split(/[。！？\n]/).pop();
-        const n = match[2].normalize('NFKC');
+        const n = match.key;
         const target = merged.get(n);
         const item = refs.get(n) || target;
         const spot = body.slice(match.index + match[0].length).match(/^[ \t　]*[(（][^()（）\n]{1,80}[)）]/);
@@ -1967,13 +2268,14 @@ function showTrace(body, occurrences, refs, merged, differences) {
             source.append(line);
         }
         const prefix = target ? '統合先 [' + target.number + ']　' : original ? '今の一覧　' : '';
-        source.append(item ? prefix + item.text : '今の一覧にこの番号はありません。');
+        source.append(item ? prefix + (item.traceText || item.text) : '今の一覧にこの引用はありません。');
         if (item) showSource(source, item);
         row.append(context,source);
         trace.append(row);
     }
 }
 
+const authorPattern = /（[^（）\n]+，(?:\d{4}|年不明)[a-z]*）/g;
 const citationPattern = /([\[［][ \t　]*)([0-9０-９]+)([ \t　]*[\]］])/g;
 
 // 元の文を1回だけ走査する。[1]→[2] と [2]→[1] が同時にあっても二重置換しない。
@@ -1985,7 +2287,7 @@ function sequentialCopy() {
             if (/^[０-９]+$/.test(digits)) n = n.replace(/\d/g, d => String.fromCharCode(d.charCodeAt(0)+0xfee0));
             return left + n + right;
         });
-    const entries = state.list.map((item,i) => '[' + (i+1) + '] ' + item.text);
+    const entries = state.list.map((item,i) => '[' + (i+1) + '] ' + entryText(item,false));
     return body + '\n\n参考文献\n' + entries.join('\n');
 }
 
@@ -1994,28 +2296,39 @@ function checkBody() {
     const body = $('body-text').value.trim();
     const draft = $('draft-list').value;
     const result = $('body-result');
-    const occurrences = [...body.matchAll(citationPattern)];
-    const cited = new Set(occurrences.map(m => m[2].normalize('NFKC')));
-    const refs = new Map(state.list.map(item => [String(item.number),item]));
+    const author = byAuthor();
+    const occurrences = [...body.matchAll(author ? authorPattern : citationPattern)];
+    for (const m of occurrences) m.key = author ? m[0] : '[' + m[2].normalize('NFKC') + ']';
+    const cited = new Set(occurrences.map(m => m.key));
+    const refs = new Map(state.list.map(item => [markerLabel(item),{
+        ...item, text:entryText(item), traceText:entryText(item,author,false)
+    }]));
     const merged = new Map();
-    for (const item of state.list) {
-        for (const n of item.mergedNumbers || []) merged.set(String(n),item);
+    if (!author) {
+        for (const item of state.list) {
+            for (const n of item.mergedNumbers || []) merged.set('['+n+']',item);
+        }
     }
-    const difference = (a,b) => [...a].filter(n => !b.has(n)).map(n => '[' + n + ']').join(' ');
+    const difference = (a,b) => [...a].filter(n => !b.has(n)).join(' ');
     const missing = difference([...cited].filter(n => !merged.has(n)), refs);
     const unused = difference(refs.keys(), cited);
     const issues = [];
+    const unit = author ? '著者・年' : '番号';
+    if (author && state.list.some(item=>!item.values)) issues.push('項目のない文献があります。番号方式を使うか、原典から登録し直してください。');
     if (body) {
-        if (/[\[［][ \t　]*[0-9０-９]/.test(body.replace(citationPattern,''))) {
+        if (author && body.match(citationPattern) || !author && body.match(authorPattern)) {
+            issues.push('別の引用形式があります。一覧の「引用形式」と原稿をそろえてください。');
+        }
+        if (!author && /[\[［][ \t　]*[0-9０-９]/.test(body.replace(citationPattern,''))) {
             issues.push('角括弧には番号を1つずつ入れ、ページは [1]（p. 24） のように続けてください。');
         }
-        if (!cited.size) issues.push('[1] のような引用番号が見つかりません。');
-        if (missing) issues.push('一覧にない番号　' + missing);
+        if (!cited.size) issues.push(author ? '（著者，年）の形式が見つかりません。' : '[1] のような引用番号が見つかりません。');
+        if (missing) issues.push('一覧にない' + unit + '　' + missing);
         for (const n of cited) {
             const target = merged.get(n);
-            if (target) issues.push('[' + n + '] は [' + target.number + '] に統合済みです。本文の番号と引用箇所を確認してください。');
+            if (target) issues.push(n + ' は [' + target.number + '] に統合済みです。本文の番号と引用箇所を確認してください。');
         }
-        if (unused) issues.push('本文にない番号　' + unused);
+        if (unused) issues.push('本文にない' + unit + '　' + unused);
     }
     const comparison = draft.trim() ? compareDraft(draft, refs) : null;
     if (comparison?.issues.length) {
@@ -2023,16 +2336,18 @@ function checkBody() {
     }
     let summary = '';
     if (draft.trim()) {
-        summary = refs.size + '件の番号と書誌が一致しました。' + (body ? '引用箇所も原典で確認してください。' : '本文は未照合です。');
+        summary = refs.size + '件の' + unit + 'と書誌が一致しました。' + (body ? '引用箇所も原典で確認してください。' : '本文は未照合です。');
     } else if (body) {
-        summary = refs.size + '件の番号が一致しました。原稿の一覧は未照合です。';
+        summary = refs.size + '件の' + unit + 'が一致しました。原稿の一覧は未照合です。';
     }
     result.textContent = issues.join('\n') || summary;
     result.classList.toggle('invalid',issues.length > 0);
     result.classList.toggle('partial',!draft.trim() || !body);
     showTrace(body, occurrences, refs, merged, comparison?.differences);
     const changes = state.list.flatMap((item,i) => item.number === i+1 ? [] : ['[' + item.number + '] → [' + (i+1) + ']']);
-    const offer = body && !issues.length && changes.length > 0;
+    const offer = !author && body && !issues.length && changes.length > 0;
+    $('copy-other-style').hidden = !body || issues.length > 0 || state.list.some(item=>!item.values);
+    $('copy-other-style').textContent = '本文と一覧を' + (author ? '番号' : '著者・年') + 'でコピー';
     $('copy-sequential').hidden = !offer;
     $('sequence-map').textContent = offer
         ? 'コピーする文だけを一覧の順に振り直します。' + changes.join('、') + '。原稿では本文と一覧の両方を貼り替えてください。'
@@ -2073,6 +2388,8 @@ function detectSourceType(line) {
 // 1行を引用文献の文字列に変換
 async function resolveLineToCitation(line) {
     const text = cleanText(line);
+    if (multipleSources(text)) throw new Error('複数の資料を検出しました。1行に1件ずつ分けてください');
+    if (isValidUrl(text) && !publicAddress(text)) throw new Error('共有用のキーなどを含まない公開URLを指定してください');
     const type = detectSourceType(text);
     if (!type) throw new Error('URL・DOI・ISBN として読み取れません');
 
@@ -2104,7 +2421,8 @@ async function resolveLineToCitation(line) {
 }
 
 async function handleBulkRun() {
-    const lines = $('bulk-input').value.split(/\r?\n/).map(cleanText).filter(Boolean);
+    const draft = $('bulk-input').value;
+    const lines = draft.split(/\r?\n/).filter(line => line.trim());
     const log = $('bulk-log');
     log.innerHTML = '';
     if (lines.length === 0) {
@@ -2137,7 +2455,9 @@ async function handleBulkRun() {
     }
     setBusy(btn, false);
     setNotice('bulk-notice', failed ? 'warn' : 'ok', `${added} 件を追加しました。` + (failed ? ` ${failed} 件は取得できなかったので、上の欄から個別に入力してください。` : ''));
-    if (added) $('bulk-input').value = lines.filter((_, i) => log.children[i].classList.contains('is-fail')).join('\n');
+    if ($('bulk-input').value !== draft) {
+        setNotice('bulk-notice','warn',$('bulk-notice').textContent + ' 途中で編集されたため、入力欄はそのまま残しました。');
+    } else if (added) $('bulk-input').value = lines.filter((_, i) => log.children[i].classList.contains('is-fail')).join('\n');
 }
 
 // ============================================================
@@ -2180,7 +2500,8 @@ function setupBookmarklet() {
 function addToList() {
     const { text, values } = currentCitation();
     if (!text) return;
-    showToast(addCitationToList(text, state.source, values, state.origins[state.source]) ? 'リストに追加しました' : '同じ文献がすでにリストにあります');
+    bindWorkFields(state.source);
+    showToast(addCitationToList(text, state.source, values, formOrigin(state.source,values)) ? 'リストに追加しました' : '同じ表記か識別子の文献があります。リストで確認してください');
 }
 
 // ---- 初期化 ----
@@ -2196,14 +2517,17 @@ function updateRestoreButton(source) {
 }
 
 function prepareLookup(source) {
-    if (Object.values(readFields(source)).some(Boolean)) {
+    if (Object.entries(readFields(source)).some(([key,value]) => key !== 'date' && value)) {
         rememberInput();
         clearFields(source);
     }
+    state.queries[source] = $('panel-' + source).querySelector('.fetch-row input').value;
 }
 
 function rememberInput(fromAI = false) {
     const values = captureFields(state.source);
+    if (!fromAI && state.source === 'website' && $('web-url').value) values[0][1] = $('web-url').value;
+    else if (!fromAI && state.queries[state.source]) values[0][1] = state.queries[state.source];
     if (fromAI || values.some(([el,value])=>value && (el.id!=='web-date'||value!==getCurrentDateString()))) {
         clearedFields.set(state.source, {values, variants: state.paperVariants, origin:state.origins[state.source], fromAI});
         updateRestoreButton(state.source);
@@ -2218,16 +2542,23 @@ function init() {
 
     for (const [source, def] of Object.entries(SOURCES)) {
         const query = $('panel-' + source).querySelector('.fetch-row input');
+        // 一行入力で改行が消える前に、貼り付けた資料をすべて退避する。
+        query.addEventListener('paste', event=>{
+            const value = event.clipboardData?.getData('text/plain');
+            if (!value || value.split(/\r?\n/).filter(v=>v.trim()).length < 2) return;
+            event.preventDefault();
+            const input = $('bulk-input');
+            input.value += (input.value && !input.value.endsWith('\n') ? '\n' : '') + value;
+            if ($('bulk-body').hidden) $('bulk-toggle').click();
+            input.focus();
+            setNotice('bulk-notice','warn','複数行をここに移しました。1行に1件ずつ確認して取り込んでください。');
+        });
         query.addEventListener('input', () => {
             invalidateRequest(source);
             if (source === 'book') $('book-results').hidden = true;
         });
-        for (const id of Object.values(def.fields)) {
-            $(id).addEventListener('input', () => {
-                invalidateRequest(source);
-                $(id).classList.remove('is-filled-auto');
-                updatePreview();
-            });
+        for (const [key,id] of Object.entries(def.fields)) {
+            $(id).addEventListener('input', () => fieldChanged(source,key));
         }
     }
 
@@ -2237,6 +2568,7 @@ function init() {
     });
     $('add-btn').addEventListener('click', addToList);
     $('replace-entry').addEventListener('click', replaceEntry);
+    $('cancel-edit').addEventListener('click',()=>leaveEditor(state.source));
     $('restore-fields').addEventListener('click', () => {
         const source = state.source;
         const previous = clearedFields.get(source);
@@ -2249,6 +2581,9 @@ function init() {
             el.classList.toggle('is-filled-auto', auto);
         }
         state.origins[source] = previous.origin;
+        state.queries[source] = previous.values[0][1];
+        bindWorkFields(source);
+        if (source==='book') $('book-results').hidden = true;
         if (source==='paper') setPaperVariants(previous.variants);
         setNotice((source === 'website' ? 'web' : source) + '-notice', '', '');
         clearedFields.delete(source);
@@ -2257,6 +2592,7 @@ function init() {
     });
     $('reset-btn').addEventListener('click', () => {
         rememberInput();
+        delete state.queries[state.source];
         invalidateRequest(state.source);
         clearFields(state.source);
         const notice = { book: 'book-notice', paper: 'paper-notice', website: 'web-notice' }[state.source];
@@ -2265,9 +2601,23 @@ function init() {
         if (state.source === 'paper') { $('paper-query').value = ''; setPaperVariants(null); }
         if (state.source === 'website') $('web-query').value = '';
     });
+    $('citation-style').addEventListener('change', () => {
+        try { localStorage.setItem(STORAGE_KEY+'.style',$('citation-style').value); } catch { /* この画面だけで使う */ }
+        renderList();
+    });
     $('body-text').addEventListener('input', checkBody);
     $('undo-removal').addEventListener('click', undoRemoval);
     $('draft-list').addEventListener('input', checkBody);
+    $('copy-other-style').addEventListener('click',async()=>{
+        checkBody();
+        if ($('copy-other-style').hidden) return;
+        const author = byAuthor();
+        const labels = new Map(state.list.map(item=>[markerLabel(item),markerLabel(item,!author)]));
+        const body = $('body-text').value.replace(author ? authorPattern : citationPattern,
+            (mark,left,digits)=>labels.get(author ? mark : '['+digits.normalize('NFKC')+']'));
+        const list = state.list.map(item=>listLine(item,!author)).join('\n');
+        if (await copyText(body + '\n\n参考文献\n' + list)) showToast('本文と文献一覧を一緒にコピーしました');
+    });
     $('copy-sequential').addEventListener('click', async () => {
         checkBody();
         if (!$('copy-sequential').hidden && await copyText(sequentialCopy())) showToast('本文と文献一覧を連番でコピーしました');
@@ -2278,15 +2628,16 @@ function init() {
         checkBody();
     });
     $('copy-numbered').addEventListener('click', async () => {
-        if (await copyText(numberedList())) showToast('番号付きの文献一覧をコピーしました');
+        if (await copyText(numberedList())) showToast('文献一覧をコピーしました');
     });
     $('copy-all-btn').addEventListener('click', async () => {
-        const text = state.list.map(item => item.text).join('\n');
+        const text = state.list.map(item => entryText(item,false)).join('\n');
         if (text && await copyText(text)) showToast(`${state.list.length} 件をコピーしました`);
     });
     $('clear-list-btn').addEventListener('click', () => {
         if (state.list.length === 0) return;
         if (!confirm('参考文献リストをすべて削除し、引用番号を [1] に戻しますか？')) return;
+        for (const type of Object.keys(state.editors)) leaveEditor(type);
         state.list = [];
         lastRemoval = null;
         state.nextNumber = 1;
@@ -2306,6 +2657,9 @@ function init() {
 
     $('web-date').value = getCurrentDateString();
     loadList();
+    try {
+        if (localStorage.getItem(STORAGE_KEY+'.style') === 'author') $('citation-style').value = 'author';
+    } catch { /* 番号を使う */ }
     renderList();
     updatePreview();
     setupBookmarklet();

@@ -9,28 +9,19 @@
     const formats = {
         book: '著者名(発行年), 書名, 版表示, 出版社。版表示が不明なら省略する。',
         paper: '著者名：論文タイトル, 雑誌名, 巻(号), pp.開始-終了 (発表年)。巻・号・ページの不明な部分は省略する。',
-        website: 'ページタイトル, サイト名, URL (閲覧年月日)'
+        website: 'ページタイトル, サイト名, URL (閲覧年月日)。著者・公開日が分かれば記す。'
     };
     let kind, snapshot, candidate, fieldsText, session = 0;
 
-    function publicAddress(value) {
-        if (!isValidUrl(value)) return false;
-        const u = new URL(value);
-        const host = u.hostname.replace(/\.$/, '');
-        if (!host.includes('.') || /\.(?:localhost|local|internal|lan)$/i.test(host)) return false;
-        if (/^(?:127|10|0|192\.168|172\.(?:1[6-9]|2\d|3[01])|169\.254)\./.test(host)) return false;
-        if (/(?:^|[?#&])(?:access_token|token|key|session|auth|signature)=/i.test(u.hash)) return false;
-        return ![...u.searchParams.keys()].some(key => /token|signature|secret|password|^key$|^sig$|^auth$|^code$|api[-_]?key|credential|session/i.test(key));
-    }
-
     function problem(text) {
         if (!text) return '調べたい資料の書名、DOI、公開URLなどを入力してください。';
-        if (/[\w.+-]+@[\w.-]+\.\w+|(?:file|javascript|data):\/|(?:^|\s)(?:token|password|secret)=/i.test(text)) {
+        if (/[\w.+-]+@[\w.-]+\.\w+|(?:file|javascript|data):\/|(?:^|\s)(?:token|password|secret)=/i.test(decoded(decoded(text)))) {
             return 'メールアドレス、パスワード、非公開の情報を取り除いてください。';
         }
         if (kind === 'website' && validationError({date:readFields(kind).date})) {
             return 'いったん閉じて、閲覧年月日を西暦の年・月・日の順で入力し直してください。';
         }
+        if (kind !== 'list' && multipleSources(text)) return '資料が複数あります。1件に絞ってください。';
         const links = text.match(/https?:\/\/[^\s「」]+/gi) || [];
         if (links.some(url => !publicAddress(url))) return 'ログイン情報や共有用のキーを含まない公開URLを使ってください。';
         if (kind === 'website' && !publicAddress(text)) return '公開ページのURLを１件だけ入力してください。';
@@ -94,10 +85,32 @@
         $('ai-list-tip').hidden = !list;
         source.rows = list ? 5 : 2;
         source.placeholder = {book:'ISBN または書名',paper:'DOI、公開URL または論文タイトル',website:'公開ページのURL',list:''}[type];
+        const selection = $('ai-selection');
+        selection.replaceChildren();
+        selection.hidden = !list || state.list.length < 2;
         if (list) {
-            source.value = state.list.map(item => '[' + item.number + '] ' + item.text
+            const lines = state.list.map(item => '[' + item.number + '] ' + item.text
                 + (item.origin?.doi ? ' DOI ' + item.origin.doi : item.origin?.isbn ? ' ISBN ' + item.origin.isbn : '')
-                + (item.checked ? '（本人が照合済み）' : '（未照合）')).join('\n');
+                + (item.checked ? '（本人が照合済み）' : '（未照合）'));
+            source.value = lines[0] || '';
+            if (!selection.hidden) {
+                $('ai-label').textContent = '点検する文献を選択';
+                const boxes = state.list.map((item,i)=>{
+                    const label = document.createElement('label');
+                    const box = document.createElement('input');
+                    box.type = 'checkbox';
+                    box.checked = i === 0;
+                    const f = item.values;
+                    const detail = f && [f.title,f.edition || f.year || f.published,identifierText(item)].filter(Boolean).join('　');
+                    label.append(box,'[' + item.number + '] ' + (detail || item.text));
+                    selection.append(label);
+                    return box;
+                });
+                selection.onchange = () => {
+                    source.value = lines.filter((_,i)=>boxes[i].checked).join('\n');
+                    refresh();
+                };
+            }
             fieldsText = '';
         } else {
             const fields = readFields(type);
@@ -160,7 +173,7 @@
         for (const key of Object.keys(def.fields)) {
             if (key === 'date') continue;
             let value = data[key] ?? '';
-            if (key === 'authors') {
+            if (key === 'authors' && (kind !== 'website' || value)) {
                 if (Array.isArray(value) && value.every(v=>typeof v==='string')) value = value.join('・');
                 if (typeof value === 'string' && value.split('・').some(name => !name.trim() || /未確認|不明|unknown|^[-―?？]+$/i.test(name))) {
                     throw new Error('未確認の著者名があります。原典で共著者全員と順番を確認してください。');
@@ -185,6 +198,7 @@
                 throw new Error('依頼・回答・出典のDOIが一致しません。原論文を確認してください。');
             }
             origin.doi = findDoi(data.doi) || findDoi(data.evidence);
+            values.doi = origin.doi || '';
         }
         if (kind === 'book') {
             const expected = isbnKey(source.value.trim());
@@ -201,8 +215,7 @@
             throw new Error('出典の公開URLが確認できません。原資料を開き、確認できた項目を手入力してください。');
         }
         const unknown = Object.keys(values).filter(k => !values[k]).map(k => def.labels[k]);
-        if (kind === 'paper' && !origin.doi) unknown.push('DOI');
-        if (kind === 'book' && !origin.isbn) unknown.push('ISBN');
+
         return {values,origin,unknown};
     }
     function showChanges(values) {
@@ -271,6 +284,7 @@
         const query = $('panel-' + kind).querySelector('.fetch-row input');
         if (kind === 'website') query.value = candidate.values.url;
         else if (source.value.trim() !== query.value.trim()) query.value = '';
+        state.queries[kind] = query.value;
         state.origins[kind] = candidate.origin;
         writeFields(kind, candidate.values, false);
         const noticeId = (kind === 'website' ? 'web' : kind) + '-notice';
@@ -282,8 +296,12 @@
     $('ai-list').addEventListener('click',()=>start('list'));
     $('ai-close').addEventListener('click',()=>dialog.close());
     $('ai-use-fields').addEventListener('click',()=>{ source.value=fieldsText; refresh(); source.focus(); });
-    dialog.addEventListener('close',()=>{ session++; source.value = prompt.value = reply.value = ''; clearCandidate(); });
-    source.addEventListener('input',refresh);
+    dialog.addEventListener('close',()=>{ session++; source.value = prompt.value = reply.value = ''; $('ai-selection').replaceChildren(); $('ai-selection').onchange = null; clearCandidate(); });
+    source.addEventListener('input',()=>{
+        // 手で削った情報を、チェック欄の変更で元に戻さない。
+        if (kind === 'list') $('ai-selection').hidden = true;
+        refresh();
+    });
     $('ai-open').addEventListener('click',openChat);
     $('ai-copy').addEventListener('click',copyRequest);
     reply.addEventListener('input',review);

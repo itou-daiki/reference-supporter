@@ -115,7 +115,7 @@ a { color: var(--blue-dark); }
 /* ---------- レイアウト ---------- */
 .workspace {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 31vw, 392px);
     gap: 32px;
     align-items: start;
 }
@@ -246,6 +246,7 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 .field-wide { grid-column: span 6; }
 .field-narrow { grid-column: span 2; }
 #book-fields .field:has(#book-publisher) { grid-column: span 2; }
+#paper-fields .field:has(#paper-journal) { grid-column: span 4; }
 .field-label { font-size: 13.5px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 6px; }
 .field-label em { font-style: normal; font-size: 11px; font-weight: 700; color: var(--err); background: var(--err-soft); border-radius: 3px; padding: 0 5px; line-height: 1.6; }
 .field small { font-size: 12px; color: var(--ink-3); }
@@ -276,6 +277,19 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 .reflist-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .count { font-size: 12.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .reflist-help { margin: 6px 0 10px; font-size: 12.5px; color: var(--ink-3); }
+.style-picker { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 700; margin: 8px 0; }
+.style-picker select {
+    flex: 1; font: inherit; color: var(--blue-dark); background: var(--paper);
+    padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 4px;
+}
+.item-actions { grid-column: 1 / -1; display:flex; flex-wrap:wrap; justify-content:space-between; }
+.item-actions button {
+    color: var(--blue-dark); background: none; border: 0; padding: 5px 1px;
+    cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 3px;
+}
+.item-actions button:hover { color: var(--ink); }
+.ref-item:focus-within { border-color:var(--blue); }
+#body-check .btn { white-space: normal; max-width: 100%; }
 .reflist-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: min(52vh, 560px); overflow: auto; }
 .ref-item {
     display: grid;
@@ -331,7 +345,7 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 #body-check summary { font-size: 17px; }
 .draft-inputs, #body-trace > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
 .check-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
-#undo-removal, [data-act="merge"], #clear-body {
+#undo-removal, [data-act="merge"], [data-act="undo-edit"], #clear-body {
     background: none; color: var(--blue-dark); border: 0; font: inherit;
     padding: 7px 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
 }
@@ -412,8 +426,8 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
     .fetch-row { flex-direction: column; }
     .fetch-row .btn { width: 100%; }
     .field, .field-wide, .field-narrow { grid-column: span 6; }
-    #book-fields .field:has(#book-publisher) { grid-column: span 6; }
-    #book-fields .field-narrow { grid-column: span 3; }
+    #book-fields .field:has(#book-publisher), #paper-fields .field:has(#paper-journal) { grid-column: span 6; }
+    #book-fields .field-narrow, #paper-fields .field-narrow { grid-column: span 3; }
     .output-actions .btn-ghost { margin-left: 0; }
     .fetch-row { padding: 10px; }
     .source-btn { white-space: nowrap; }
@@ -463,6 +477,9 @@ body:has(#ai-dialog[open]) { overflow: hidden; }
 .ai-body p:empty, .ai-body [hidden] { display: none; }
 .ai-body label:not(.ai-verify) { font-size: 15px; font-weight: 700; }
 .ai-body textarea { display: block; margin-top: 6px; }
+#ai-selection { max-height: 9rem; overflow-y: auto; margin: 6px 0; border-block: 1px solid var(--line); }
+#ai-selection label { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; font-size: 14px; font-weight: 500; overflow-wrap:anywhere; }
+#ai-selection input { flex: none; width: 17px; height: 17px; margin: 0; align-self: flex-start; }
 .ai-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .ai-body summary, #ai-use-fields { cursor: pointer; font: inherit; font-weight: 600; color: var(--blue-dark); padding: 5px 0; }
 #ai-use-fields { border: 0; background: transparent; text-decoration: underline; text-underline-offset: 3px; }

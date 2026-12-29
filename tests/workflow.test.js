@@ -455,11 +455,154 @@ test('表記が同一でも異なる識別子なら統合しない。削除を�
     assert.equal(list.children.length,4);
     assert.equal(list.querySelector('[data-act=merge]'),null);
     input('body-text','書籍[1][2]、論文[3][4]');
-    input('draft-list',window.numberedList());
-    assert.match(el('body-result').textContent,/同じ表記/);
+    const distinguished=window.numberedList();
+    assert.match(distinguished,/ISBN 9784297100339.*\n.*ISBN 9784297100346.*\n.*DOI 10\.1234\/first.*\n.*DOI 10\.1234\/second/);
+    input('draft-list',distinguished.replace(/　(?:DOI|ISBN) .*/g,''));
+    assert.doesNotMatch(el('body-result').textContent,/一致しました/);
+    input('draft-list',distinguished);
+    assert.match(el('body-result').textContent,/書誌が一致/);
     list.children[1].querySelector('[data-act=delete]').click();
     el('undo-removal').click();
     assert.equal(list.children.length,4);
     assert.match(list.children[1].textContent,/9784297100346/);
     assert.equal(el('body-trace').querySelectorAll('a')[1].href,'https://doi.org/10.1234/second');
+});
+
+test('Web再取得に失敗しても手直しした日付・サイト名を保持し、別ページの後も元のURLまで戻す',async t=>{
+    const {el,input,select,window}=app(t);
+    await tick();select('website');
+    const url='https://example.org/lake';
+    for(const [k,v] of Object.entries({title:'湿原',url,site:'水辺の会',date:'2025.03.08',query:url}))input('web-'+k,v);
+    el('web-fetch-btn').click();await tick();
+    assert.equal(el('web-site').value,'水辺の会');
+    assert.equal(el('web-date').value,'2025.03.08');
+    window.fetch=async()=>new Response('<!doctype html><html lang="ja"><head><meta charset="UTF-8"><title>候補の名前 | 例示館</title></head><body>例</body></html>');
+    el('web-fetch-btn').click();await tick();
+    assert.equal(el('web-title').value,'湿原');
+    assert.match(el('web-notice').textContent,/候補の名前/);
+    input('web-query',url+'/next');el('web-fetch-btn').click();await tick();
+    window.confirm=()=>true;
+    el('restore-fields').click();
+    assert.equal(el('web-query').value,url);
+    assert.equal(el('web-date').value,'2025.03.08');
+    assert.equal(el('web-title').value,'湿原');
+});
+
+test('一括取得中の追記を消さず、複数DOIを含む行は先頭だけを登録しない',async t=>{
+    const {el,input,window}=app(t);await tick();
+    let finish;
+    window.fetchHtmlViaProxy=()=>new Promise(resolve=>{finish=resolve;});
+    input('bulk-input','https://example.org/a');
+    el('bulk-run-btn').click();
+    const draft='https://example.org/a\nhttps://example.org/b\n未分類';
+    input('bulk-input',draft);
+    finish('<html><head><title>速報 | 例示館</title></head><body>速報</body></html>');await tick();
+    assert.equal(el('bulk-input').value,draft);
+    assert.match(el('bulk-notice').textContent,/編集/);
+    await assert.rejects(window.resolveLineToCitation('10.5555/abc 10.5555/def'),/1行|複数/);
+    assert.equal(window.findDoi('（https://doi.org/10.5555%2FTrial(3)）。'),'10.5555/Trial(3)');
+});
+
+test('取得した本を別作品に書き換えたとき、前のISBNで訂正や重複判定をしない',async t=>{
+    const {window,input,el}=app(t);await tick();
+    window.HTMLElement.prototype.scrollIntoView=()=>{};
+    await window.selectBook({authors:['例 一郎'],publisher:'試験社',title:'波',year:'2020',isbn:'9784297100339',source:'試験'});
+    el('add-btn').click();input('book-title','音');
+    assert.equal(el('replace-entry').hidden,true);
+    assert.doesNotMatch(el('output-review').textContent,/9784297100339/);
+    el('add-btn').click();
+    assert.equal(el('ref-count').textContent,'2 件');
+    assert.doesNotMatch(el('ref-list').lastElementChild.textContent,/9784297100339/);
+    input('book-isbn','9784297100346');
+    assert.match(el('output-review').textContent,/9784297100346/);
+});
+
+test('著者年のラベル、一覧と引用箇所は並べ替え・削除・再読込後も対応し、旧表記の原稿を検出する',async t=>{
+    const ui=app(t);const {window,input,el}=ui;await tick();
+    let copied;window.navigator.clipboard={writeText:async s=>{copied=s;}};
+    addPracticeBook(ui,'山と雲','改訂版','練習会・Lane C.');
+    addPracticeBook(ui,'雲の形','','練習会・Lane C.');
+    const style=el('citation-style');
+    style.value='author';style.dispatchEvent(new window.Event('change'));
+    const rows=el('ref-list').children;
+    rows[1].querySelector('[data-act=up]').click();
+    const list=()=>{el('copy-numbered').click();return copied;};
+    const draft=list();
+    assert.match(draft,/2022b）.*雲の形, 架空学舎\n.*2022a）.*山と雲.*改訂版/);
+    const cite=(i,spot)=>{rows[i].querySelector('[data-act=locator]').value=spot;rows[i].querySelector('[data-act=cite]').click();return copied;};
+    const body='上昇'+cite(1,'9')+'。凝結'+cite(0,'表4');
+    assert.match(body,/2022a）.p\. 9.*2022b）.表4/);
+    input('body-text',body);input('draft-list',draft);
+    assert.match(el('body-result').textContent,/書誌が一致/);
+    input('body-text',body.replace('2022a','2022'));
+    assert.doesNotMatch(el('body-result').textContent,/一致しました/);
+    rows[1].querySelector('[data-act=delete]').click();window.loadList();window.renderList();
+    assert.match(list(),/2022b）.*雲の形/);
+});
+
+test('複数行の貼り付けは既存の取込欄に追記し、単独の検索にまとめて送らない',async t=>{
+    const {window,el,input,select}=app(t);await tick();
+    select('paper');
+    input('bulk-input','9784297100339');
+    const paste=new window.Event('paste',{bubbles:true,cancelable:true});
+    Object.defineProperty(paste,'clipboardData',{value:{getData:()=> '10.5555/a\n10.5555/b\n未分類'}});
+    el('paper-query').dispatchEvent(paste);
+    assert.ok(paste.defaultPrevented);
+    assert.equal(el('bulk-input').value,'9784297100339\n10.5555/a\n10.5555/b\n未分類');
+    assert.equal(el('bulk-body').hidden,false);
+    assert.equal(el('ref-count').textContent,'0 件');
+});
+
+test('出典だけが変わっても番号方式で古いDOIを見逃さない。項目修正を取り消せる',async t=>{
+    const {window,el,input,select}=app(t);await tick();
+    select('paper');
+    for (const [k,v] of Object.entries({authors:'実習室・Ray A.',title:'仮の論文',journal:'練習誌',year:'2025',doi:'10.5555/old'}))input('paper-'+k,v);
+    el('add-btn').click();
+    input('body-text','樹木[1]（図2）');input('draft-list',window.numberedList());
+    const row=()=>el('ref-list').firstElementChild;
+    row().querySelector('[data-act=edit]').click();
+    input('paper-doi','https://doi.org/10.5555%2Fnew?utm_source=test');
+    window.confirm=()=>true;el('replace-entry').click();
+    assert.match(window.numberedList(),/DOI 10.5555\/new$/);
+    assert.match(el('body-result').textContent,/原稿 .*old\n今の一覧 .*new/);
+    row().querySelector('[data-act=undo-edit]').click();
+    assert.match(el('body-result').textContent,/書誌が一致/);
+    assert.match(row().querySelector('summary').textContent,/old/);
+});
+
+test('URLのホスト・既定ポートは正規化し、資料を選ぶクエリや節は捨てない',async t=>{
+    const {window,input,el,select}=app(t);await tick();select('website');
+    input('web-title','特集');input('web-site','資料館');
+    for(const suffix of ['EXAMPLE.org:443/a?part=2','example.org/a?part=2','example.org/a?part=3','example.org/a?part=3#chapter']) {
+        input('web-url','https://'+suffix);el('add-btn').click();
+    }
+    assert.equal(el('ref-count').textContent,'3 件');
+    assert.equal(el('ref-list').querySelector('[data-act=merge]'),null);
+    assert.match(window.numberedList(),/part=3#chapter/);
+    input('web-published','2023.02.29');
+    assert.equal(el('add-btn').disabled,true);
+});
+
+test('枝番を使った作品を除いて別作品を加えても、消した作品の枝番を引き継がない',async t=>{
+    const ui=app(t);const {window,input,el}=ui;await tick();
+    addPracticeBook(ui,'河口');addPracticeBook(ui,'中流');
+    const style=el('citation-style');
+    style.value='author';style.dispatchEvent(new window.Event('change'));
+    const old=window.numberedList();
+    el('ref-list').lastElementChild.querySelector('[data-act=delete]').click();
+    addPracticeBook(ui,'上流');
+    assert.match(window.numberedList(),/2022a）.*河口.*\n.*2022c）.*上流/);
+    input('body-text','海に近い（練習 花子，2022a）。川幅（練習 花子，2022b）。');
+    input('draft-list',old);
+    assert.match(el('body-result').textContent,/一覧にない著者・年.*2022b/);
+    assert.ok(el('copy-other-style').hidden);
+});
+
+test('年度だけ記されたWeb資料と正しい英字入りDOIを受け付ける。共有キーは一括取込に渡さない',async t=>{
+    const {window}=app(t);await tick();
+    assert.equal(window.validationError({published:'2020'}),'');
+    assert.equal(window.validationError({doi:'doi: 10.5555/forest(study)'}),'');
+    assert.equal(window.publicAddress('https://example.org/page?keyword=book'),true);
+    assert.equal(window.publicAddress('https://example.org/doc#access_token=sample'),false);
+    await assert.rejects(window.resolveLineToCitation('https://example.org/share?key=sample'),/公開URL/);
 });

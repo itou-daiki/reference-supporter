@@ -7,7 +7,7 @@
     <title>引用参考文献作成ツール</title>
     <meta name="description" content="書籍・論文・Webサイトの参考文献を、ISBN・DOI・URLから自動で取得して統一形式に整えるツール">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231e90ff'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='white' font-family='serif' font-weight='700'>“</text></svg>">
-    <link rel="stylesheet" href="styles.css?v=20261230">
+    <link rel="stylesheet" href="styles.css?v=20261230b">
 </head>
 <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -78,6 +78,7 @@
                             <label class="field"><span class="field-label">出版社 <em>必須</em></span><input id="book-publisher" type="text" placeholder="例: 技術評論社"></label>
                             <label class="field field-narrow"><span class="field-label">発行年 <em>必須</em></span><input id="book-year" type="text" inputmode="numeric" placeholder="例: 2018"></label>
                             <label class="field field-narrow"><span class="field-label">版表示（任意）</span><input id="book-edition" type="text" placeholder="例: 第2版"></label>
+                            <label class="field field-wide"><span class="field-label">ISBN</span><input id="book-isbn" type="text" placeholder="奥付で確認できた場合"></label>
                         </div>
                     </div>
                 </section>
@@ -112,6 +113,7 @@
                             <label class="field field-narrow"><span class="field-label">号</span><input id="paper-issue" type="text" inputmode="numeric" placeholder="10"></label>
                             <label class="field field-narrow"><span class="field-label">ページ</span><input id="paper-pages" type="text" placeholder="45-50"><small>「pp.」は自動で付きます</small></label>
                             <label class="field field-narrow"><span class="field-label">発表年 <em>必須</em></span><input id="paper-year" type="text" inputmode="numeric" placeholder="2016"></label>
+                            <label class="field field-wide"><span class="field-label">DOI</span><input id="paper-doi" type="text" placeholder="原論文で確認できた場合"></label>
                         </div>
                     </div>
                 </section>
@@ -120,7 +122,7 @@
                 <section class="panel" id="panel-website" data-panel="website">
                     <div class="panel-head">
                         <h2>Web ページを取り込む</h2>
-                        <p>ページの URL を入力すると、ページタイトルとサイト名を取得します。閲覧日は今日の日付が入ります。</p>
+                        <p>タイトルとサイト名を取得します。著者や公開日が分からないときは空欄にします。</p>
                     </div>
                     <form class="fetch-row" id="web-form" autocomplete="off">
                         <label class="sr-only" for="web-query">ページの URL</label>
@@ -136,8 +138,10 @@
                         <div class="field-grid">
                             <label class="field field-wide"><span class="field-label">ページタイトル <em>必須</em></span><input id="web-title" type="text" placeholder="例: 日田高校の概要"></label>
                             <label class="field"><span class="field-label">サイト名 <em>必須</em></span><input id="web-site" type="text" placeholder="例: 大分県立日田高等学校"></label>
+                            <label class="field"><span class="field-label">著者・団体名</span><input id="web-authors" type="text" placeholder="ページに明記されている場合"></label>
                             <label class="field field-wide"><span class="field-label">URL <em>必須</em></span><input id="web-url" type="url" placeholder="例: https://kou.oita-ed.jp/hita/"></label>
-                            <label class="field field-narrow"><span class="field-label">閲覧年月日 <em>必須</em></span><input id="web-date" type="text" placeholder="例: 2026.09.15"></label>
+                            <label class="field"><span class="field-label">公開日・更新日</span><input id="web-published" type="text" placeholder="例: 2024 または 2024.03.15"></label>
+                            <label class="field"><span class="field-label">閲覧年月日 <em>必須</em></span><input id="web-date" type="text" placeholder="例: 2026.09.15"></label>
                         </div>
                     </div>
                 </section>
@@ -158,6 +162,7 @@
                             <svg class="icon"><use href="#i-plus"/></svg><span>リストに追加</span>
                         </button>
                         <button class="btn btn-secondary" id="replace-entry" type="button" hidden></button>
+                        <button class="btn btn-ghost" id="cancel-edit" type="button" hidden>修正をやめる</button>
                         <button class="btn btn-ghost" id="reset-btn" type="button">入力をクリア</button>
                         <button class="btn btn-ghost" id="restore-fields" type="button" hidden>消した入力を戻す</button>
                     </div>
@@ -171,8 +176,14 @@
                         <h2>参考文献リスト</h2>
                         <span class="count" id="ref-count">0 件</span>
                     </div>
-                    <p class="reflist-help">このブラウザに保存されます。文献の文字を選ぶと修正できます。</p>
-                    <p id="number-help" hidden>引用するページや節を添えられます。番号は固定です。並べ替えたら原稿の一覧を貼り直します。</p>
+                    <p class="reflist-help">このブラウザに保存されます。</p>
+                    <label class="style-picker">引用形式
+                        <select id="citation-style">
+                            <option value="number">番号</option>
+                            <option value="author">著者・年</option>
+                        </select>
+                    </label>
+                    <p id="number-help" hidden></p>
                     <ol class="reflist-items" id="ref-list"></ol>
                     <button type="button" id="undo-removal" hidden></button>
                     <p class="reflist-empty" id="ref-empty">「リストに追加」で、本文に貼る引用番号と文献一覧を作れます。</p>
@@ -221,13 +232,14 @@
             </div>
             <p id="body-result" role="status"></p>
             <div id="body-trace"></div>
+            <button type="button" class="btn btn-secondary" id="copy-other-style" hidden></button>
             <p id="sequence-map"></p>
             <button type="button" class="btn btn-secondary" id="copy-sequential" hidden>本文と一覧を連番でコピー</button>
         </details>
 
         <section class="rules">
             <p class="privacy">公開されている資料だけを検索してください。ページの取得には外部サービスを使用します。ログイン用や限定公開の URL は入力しないでください。</p>
-            <h2>この形式で出力します</h2>
+            <h2>書誌の基本形</h2>
             <div class="rule-grid">
                 <div class="rule">
                     <h3><svg class="icon"><use href="#i-book"/></svg>書籍</h3>
@@ -241,7 +253,7 @@
                 </div>
                 <div class="rule">
                     <h3><svg class="icon"><use href="#i-globe"/></svg>Webサイト</h3>
-                    <code>ページタイトル, サイト名, URL (閲覧年月日)</code>
+                    <code>著者・団体名：タイトル, サイト名 (公開日・更新日), URL (閲覧年月日)</code>
                     <p>日田高校の概要, 大分県立日田高等学校, https://kou.oita-ed.jp/hita/ (2020.07.27)</p>
                 </div>
             </div>
@@ -271,6 +283,7 @@
         </header>
         <div class="ai-body">
             <label for="ai-source" id="ai-label"></label>
+            <div id="ai-selection" hidden></div>
             <textarea id="ai-source" rows="2" spellcheck="false"></textarea>
             <button type="button" id="ai-use-fields" hidden>入力欄の情報を使う</button>
             <p id="ai-privacy">公開資料だけを使い、個人情報や共有用リンクは除いてください。依頼文を確認し、ChatGPTに自分で貼り付けて送信します。</p>
@@ -302,7 +315,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-    <script src="script.js?v=20261230"></script>
-    <script src="chatgpt.js?v=20261230"></script>
+    <script src="script.js?v=20261230b"></script>
+    <script src="chatgpt.js?v=20261230b"></script>
 </body>
 </html>
