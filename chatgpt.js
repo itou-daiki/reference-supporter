@@ -7,7 +7,7 @@
     const chat = 'https://chatgpt.com/';
     const names = { book:'書籍', paper:'論文', website:'Webサイト', list:'参考文献リスト' };
     const formats = {
-        book: '著者名(発行年), 書名, 出版社',
+        book: '著者名(発行年), 書名, 版表示, 出版社。版表示が不明なら省略する。',
         paper: '著者名：論文タイトル, 雑誌名, 巻(号), pp.開始-終了 (発表年)。巻・号・ページの不明な部分は省略する。',
         website: 'ページタイトル, サイト名, URL (閲覧年月日)'
     };

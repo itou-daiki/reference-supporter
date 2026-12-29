@@ -245,6 +245,7 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 .field { display: flex; flex-direction: column; gap: 4px; grid-column: span 3; min-width: 0; }
 .field-wide { grid-column: span 6; }
 .field-narrow { grid-column: span 2; }
+#book-fields .field:has(#book-publisher) { grid-column: span 2; }
 .field-label { font-size: 13.5px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 6px; }
 .field-label em { font-style: normal; font-size: 11px; font-weight: 700; color: var(--err); background: var(--err-soft); border-radius: 3px; padding: 0 5px; line-height: 1.6; }
 .field small { font-size: 12px; color: var(--ink-3); }
@@ -310,7 +311,9 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 .ref-item { grid-template-columns: auto minmax(0, 1fr) auto; font-size: 14px; }
 .ref-tools { max-width: 64px; }
 .ref-tools button { width: 32px; height: 32px; }
-[data-act="cite"], .ref-item .review { grid-column: 1 / -1; }
+.cite-line, .ref-item .review { grid-column: 1 / -1; }
+.cite-line { display: flex; gap: 8px; }
+.cite-line input[type="text"] { flex: 1; min-width: 0; padding: 5px 7px; }
 [data-act="cite"] {
     justify-self: start; padding: 5px 9px; cursor: pointer;
     background: var(--blue-soft); color: var(--blue-dark); border: 0;
@@ -324,10 +327,27 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 .review.checked summary, #body-result { color: var(--ok); }
 .review label { display: flex; gap: 7px; align-items: center; padding: 6px 0; cursor: pointer; }
 .review input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
-#body-check { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 6px; }
-#body-check textarea { display: block; margin-top: 6px; }
+#body-check { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; overflow-wrap: anywhere; }
+#body-check summary { font-size: 17px; }
+.draft-inputs, #body-trace > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+.check-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+#undo-removal, [data-act="merge"], #clear-body {
+    background: none; color: var(--blue-dark); border: 0; font: inherit;
+    padding: 7px 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
+}
+#body-check label { display: block; margin-top: 8px; font-weight: 600; }
+#body-check textarea { display: block; margin-top: 4px; font-weight: 400; }
+#body-check small { color: var(--ink-3); }
 #body-result { white-space: pre-line; margin: 6px 0; }
+#body-result.partial { color: var(--ink-2); }
 #body-result.invalid { color: var(--warn); }
+#sequence-map:empty { display: none; }
+#sequence-map { margin-block: 10px 6px; }
+#body-trace:not(:empty) { margin: 10px 0; }
+#body-trace > div { border-top: 1px solid var(--line); padding-block: 8px; }
+#body-trace span { color: var(--blue-dark); font-weight: 600; }
+#body-trace .source-line { color: var(--ink-3); font-size: 13px; }
+#body-trace .draft-difference { color: var(--warn); margin-bottom: 4px; }
 #copy-numbered { width: 100%; }
 
 .bulk { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
@@ -381,6 +401,9 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
 }
 
 @media (max-width: 640px) {
+    .draft-inputs, #body-trace > div { grid-template-columns: minmax(0, 1fr); }
+    .cite-line { flex-wrap: wrap; }
+    .cite-line input[type="text"] { min-width: 108px; }
     .topbar h1 { font-size: clamp(17px, 5.5vw, 22px); }
     .topbar p { font-size: 12px; }
     .source-switch { gap: 0; }
@@ -389,6 +412,8 @@ textarea { resize: vertical; line-height: 1.6; font-size: 13.5px; }
     .fetch-row { flex-direction: column; }
     .fetch-row .btn { width: 100%; }
     .field, .field-wide, .field-narrow { grid-column: span 6; }
+    #book-fields .field:has(#book-publisher) { grid-column: span 6; }
+    #book-fields .field-narrow { grid-column: span 3; }
     .output-actions .btn-ghost { margin-left: 0; }
     .fetch-row { padding: 10px; }
     .source-btn { white-space: nowrap; }

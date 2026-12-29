@@ -7,7 +7,7 @@
     <title>引用参考文献作成ツール</title>
     <meta name="description" content="書籍・論文・Webサイトの参考文献を、ISBN・DOI・URLから自動で取得して統一形式に整えるツール">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231e90ff'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='white' font-family='serif' font-weight='700'>“</text></svg>">
-    <link rel="stylesheet" href="styles.css?v=20261229r2">
+    <link rel="stylesheet" href="styles.css?v=20261230">
 </head>
 <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -77,6 +77,7 @@
                             <label class="field"><span class="field-label">書名 <em>必須</em></span><input id="book-title" type="text" placeholder="例: 大分県の鳥類"></label>
                             <label class="field"><span class="field-label">出版社 <em>必須</em></span><input id="book-publisher" type="text" placeholder="例: 技術評論社"></label>
                             <label class="field field-narrow"><span class="field-label">発行年 <em>必須</em></span><input id="book-year" type="text" inputmode="numeric" placeholder="例: 2018"></label>
+                            <label class="field field-narrow"><span class="field-label">版表示（任意）</span><input id="book-edition" type="text" placeholder="例: 第2版"></label>
                         </div>
                     </div>
                 </section>
@@ -171,8 +172,9 @@
                         <span class="count" id="ref-count">0 件</span>
                     </div>
                     <p class="reflist-help">このブラウザに保存されます。文献の文字を選ぶと修正できます。</p>
-                    <p id="number-help" hidden>本文の引用箇所に番号を貼り、末尾に番号付きの一覧を貼ります。並べ替えても番号は変わりません。</p>
+                    <p id="number-help" hidden>引用するページや節を添えられます。番号は固定です。並べ替えたら原稿の一覧を貼り直します。</p>
                     <ol class="reflist-items" id="ref-list"></ol>
+                    <button type="button" id="undo-removal" hidden></button>
                     <p class="reflist-empty" id="ref-empty">「リストに追加」で、本文に貼る引用番号と文献一覧を作れます。</p>
                     <div class="reflist-actions">
                         <button class="btn btn-primary" id="copy-numbered" type="button" disabled>番号付きで一覧をコピー</button>
@@ -183,13 +185,6 @@
                         <button class="btn btn-secondary" id="ai-list" type="button" disabled aria-haspopup="dialog">ChatGPTでリストを点検</button>
                         <button class="btn btn-ghost" id="clear-list-btn" type="button" disabled>すべて削除</button>
                     </div>
-                    <details id="body-check">
-                        <summary>本文と一覧の番号を点検</summary>
-                        <label for="body-text">本文だけを貼り付けます。例「雨量は増えた[1]。」</label>
-                        <textarea id="body-text" rows="3" spellcheck="false" autocomplete="off" placeholder="本文は保存・送信しません"></textarea>
-                        <p id="body-result" role="status"></p>
-                        <button type="button" class="btn btn-ghost" id="clear-body">本文を消す</button>
-                    </details>
                     <div class="bulk">
                         <button class="bulk-toggle" id="bulk-toggle" type="button" aria-expanded="false">
                             <svg class="icon"><use href="#i-plus"/></svg><span>URL・DOI・ISBN をまとめて取り込む</span>
@@ -210,13 +205,33 @@
             </aside>
         </div>
 
+        <details id="body-check">
+            <summary>本文の引用と文献一覧を点検</summary>
+            <div class="draft-inputs">
+                <label>原稿の本文（文献一覧を除く）
+                    <textarea id="body-text" rows="3" spellcheck="false" autocomplete="off" placeholder="引用した文[1]（p. 24）。"></textarea>
+                </label>
+                <label>原稿末尾の文献一覧（任意）
+                    <textarea id="draft-list" rows="3" spellcheck="false" autocomplete="off" placeholder="[1] で始まる文献を1行に1件"></textarea>
+                </label>
+            </div>
+            <div class="check-tools">
+                <small>貼った内容は保存・送信しません。</small>
+                <button type="button" id="clear-body">点検欄を消す</button>
+            </div>
+            <p id="body-result" role="status"></p>
+            <div id="body-trace"></div>
+            <p id="sequence-map"></p>
+            <button type="button" class="btn btn-secondary" id="copy-sequential" hidden>本文と一覧を連番でコピー</button>
+        </details>
+
         <section class="rules">
             <p class="privacy">公開されている資料だけを検索してください。ページの取得には外部サービスを使用します。ログイン用や限定公開の URL は入力しないでください。</p>
             <h2>この形式で出力します</h2>
             <div class="rule-grid">
                 <div class="rule">
                     <h3><svg class="icon"><use href="#i-book"/></svg>書籍</h3>
-                    <code>著者名(発行年), 書名, 出版社</code>
+                    <code>著者名(発行年), 書名, 版表示（任意）, 出版社</code>
                     <p>めじろん太郎(2014), 大分県の鳥類, 日田出版</p>
                 </div>
                 <div class="rule">
@@ -287,7 +302,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-    <script src="script.js?v=20261229r2"></script>
-    <script src="chatgpt.js?v=20261229r2"></script>
+    <script src="script.js?v=20261230"></script>
+    <script src="chatgpt.js?v=20261230"></script>
 </body>
 </html>

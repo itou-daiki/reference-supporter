@@ -269,3 +269,197 @@ test('ISBNの区切り位置や全角表記で版を変えず、どの1桁の誤
         }
     }
 });
+
+function addPracticeBook({input,el}, title, edition='', authors='練習 花子') {
+    input('book-authors',authors);
+    input('book-year','2022');
+    input('book-title',title);
+    input('book-publisher','架空学舎');
+    input('book-edition',edition);
+    el('add-btn').click();
+}
+
+test('同じ番号が揃っても、原稿と今の一覧の対応が違えば入れ替わった書誌を示す', async t=>{
+    const ui=app(t);
+    const {input,el,window}=ui;
+    await tick();
+    addPracticeBook(ui,'山地の測量');
+    addPracticeBook(ui,'地形図の記号');
+    addPracticeBook(ui,'方角の調べ方');
+    const rows=el('ref-list').children;
+    rows[2].querySelector('[data-act=up]').click();
+    rows[1].querySelector('[data-act=up]').click();
+    input('body-text','北を確かめる[3]。標高を求める[1]（p. 71）。記号を読む［２］（第4節）。');
+    assert.match(el('body-result').textContent,/番号.*一致.*原稿.*未照合/);
+    const list=window.numberedList().split('\n');
+    input('draft-list',list.map((line,i)=>line.replace(/^\[\d+\]/,'['+(i+1)+']')).join('\n'));
+    assert.doesNotMatch(el('body-result').textContent,/一致しました/);
+    assert.match(el('body-result').textContent,/原稿.*\[1\].*今.*\[3\].*方角の調べ方/);
+    assert.match(el('body-trace').textContent,/標高を求める.*71.*山地の測量/);
+    assert.match(el('body-trace').children[2].textContent,/標高を求める.*71.*原稿.*方角の調べ方.*今の一覧.*山地の測量/);
+    input('draft-list','[1] <img src=x>作品\n[1] もう一つ');
+    assert.match(el('body-trace').children[2].textContent,/重複/);
+    input('draft-list','[1] <img src=x>作品');
+    assert.equal(el('body-trace').querySelector('img'),null);
+    assert.match(el('body-trace').children[2].textContent,/<img src=x>作品/);
+    input('draft-list',list.reverse().join('\n'));
+    assert.match(el('body-result').textContent,/番号と書誌.*一致/);
+    input('draft-list',list.join('\n')+'\n'+list[0]);
+    assert.match(el('body-result').textContent,/重複/);
+    input('draft-list','題名だけ');
+    assert.match(el('body-result').textContent,/1行目/);
+    input('draft-list',list.join('\n'));
+    rows[1].querySelector('[data-act=delete]').click();
+    assert.match(el('body-result').textContent,/一覧にない.*\[1\]/);
+    assert.match(el('body-result').textContent,/\[1\].*山地の測量/);
+    el('clear-body').click();
+    assert.equal(el('draft-list').value,'');
+    assert.equal(el('body-trace').textContent,'');
+});
+
+test('どの順序で並べても連番の各引用から元の資料に戻れる',async t=>{
+    const ui=app(t);
+    const {window,el,input}=ui;
+    await tick();
+    const titles=['海岸','砂浜','潮だまり','満潮'];
+    titles.forEach(title=>addPracticeBook(ui,title));
+    const rows=el('ref-list').children;
+    input('body-text',titles.map((title,i)=>title+'['+(i+1)+']').join('。'));
+    const orders=new Set();
+    // 隣接要素の移動を使い、4件の順列をすべて試す。
+    function visit(n) {
+        if (n===1) {
+            const [body,list]=window.sequentialCopy().split('\n\n参考文献\n');
+            const entries=list.split('\n');
+            orders.add(list);
+            const marks=[...body.matchAll(/([^。]+)\[(\d+)\]/g)];
+            assert.deepEqual(marks.map(m=>m[1]),titles);
+            for(const [,name,num] of marks) {
+                assert.ok(entries[Number(num)-1].includes(', '+name+', '));
+            }
+            return;
+        }
+        for(let i=0;i<n;i++) {
+            visit(n-1);
+            for(let j=1;j<n;j++)rows[j].querySelector('[data-act=up]').click();
+        }
+    }
+    visit(titles.length);
+    assert.equal(orders.size,24);
+});
+
+test('同年の別版を区別し、同じ資料の複数の引用箇所を本文の順で確認できる',async t=>{
+    const ui=app(t);
+    const {window,el,input}=ui;
+    await tick();
+    let copied;
+    window.navigator.clipboard={writeText:async text=>{copied=text;}};
+    addPracticeBook(ui,'天体の位置','第2版');
+    addPracticeBook(ui,'天体の位置','第3版');
+    assert.equal(el('ref-count').textContent,'2 件');
+    assert.match(window.numberedList(),/第2版.*\n.*第3版/);
+    const line=()=>el('ref-list').firstElementChild;
+    const locator=()=>line().querySelector('[data-act=locator]');
+    locator().value='48';
+    line().querySelector('[data-act=cite]').click();
+    assert.equal(copied,'[1]（p. 48）');
+    const first=copied;
+    locator().value='第５節';
+    line().querySelector('[data-act=cite]').click();
+    assert.equal(copied,'[1]（第５節）');
+    const second=copied;
+    input('body-text','星の高さ'+first+'。季節の違い'+second+'。別版[2]（pp. 53–54）');
+    assert.match(el('body-trace').textContent,/星の高さ.*48.*第2版.*季節の違い.*第５節.*第2版.*53–54.*第3版/);
+    assert.doesNotMatch(window.localStorage.getItem('reference-supporter.list.v1'), /第５節|星の高さ|季節の違い/);
+    el('reset-btn').click();
+    assert.equal(el('book-edition').value,'');
+    el('restore-fields').click();
+    assert.equal(el('book-edition').value,'第3版');
+});
+
+test('重複を統合した後も古い本文番号から統合先を探せる。別版を統合せず、取り消しもできる',async t=>{
+    const ui=app(t);
+    const {input,el,window}=ui;
+    await tick();
+    addPracticeBook(ui,'星の地図','初版','観測 一郎');
+    addPracticeBook(ui,'星の地図','初版','観測一郎');
+    addPracticeBook(ui,'星の地図','第2版','観測一郎');
+    const rows=el('ref-list').children;
+    const merge=()=>rows[0].querySelector('[data-act=merge]');
+    assert.ok(merge());
+    assert.equal(rows[2].querySelector('[data-act=merge]'),null);
+    input('body-text','空を見上げた[2]（第3節）。');
+    window.confirm=()=>false;
+    merge().click();
+    assert.equal(rows.length,3);
+    window.confirm=()=>true;
+    merge().click();
+    assert.equal(rows.length,2);
+    assert.match(el('body-result').textContent,/\[2\].*\[1\].*統合/);
+    assert.match(el('body-trace').textContent,/第3節.*統合先.*\[1\].*星の地図/);
+    el('undo-removal').click();
+    assert.equal(rows.length,3);
+    assert.doesNotMatch(el('body-result').textContent,/統合/);
+    merge().click();
+    window.loadList();
+    window.renderList();
+    assert.match(el('body-result').textContent,/\[2\].*\[1\].*統合/);
+    rows[0].querySelector('[data-act=delete]').click();
+    assert.doesNotMatch(el('body-result').textContent,/統合/);
+    el('undo-removal').click();
+    assert.match(el('body-result').textContent,/統合/);
+});
+
+test('番号を詰める場合は本文と一覧を同時に変換し、元の文、引用箇所、固定番号を保つ',async t=>{
+    const ui=app(t);
+    const {window,el,input}=ui;
+    await tick();
+    let copied;
+    window.navigator.clipboard={writeText:async text=>{copied=text;}};
+    for(const title of ['資料A','資料B','資料C','資料D'])addPracticeBook(ui,title);
+    const rows=el('ref-list').children;
+    rows[1].querySelector('[data-act=delete]').click();
+    rows[2].querySelector('[data-act=up]').click();
+    rows[1].querySelector('[data-act=up]').click();
+    const fixed=window.numberedList();
+    const body='　高さ［４］（第１節）。\n順位[1]（p. 27）、変化[3]（表2）、再び[1]。';
+    input('body-text',body);
+    input('draft-list',fixed);
+    assert.equal(el('copy-sequential').hidden,false);
+    el('copy-sequential').click();
+    assert.equal(copied,'　高さ［１］（第１節）。\n順位[2]（p. 27）、変化[3]（表2）、再び[2]。\n\n参考文献\n[1] 練習 花子(2022), 資料D, 架空学舎\n[2] 練習 花子(2022), 資料A, 架空学舎\n[3] 練習 花子(2022), 資料C, 架空学舎');
+    assert.equal(window.numberedList(),fixed);
+    assert.equal(el('body-text').value,body);
+    input('draft-list',fixed.replace('資料D','資料E'));
+    assert.equal(el('copy-sequential').hidden,true);
+    input('draft-list','');
+    for(const suffix of ['[2]','[1,3]','[1–4]','[4, p.22]']){
+        input('body-text',body+suffix);
+        assert.equal(el('copy-sequential').hidden,true);
+        assert.doesNotMatch(el('body-result').textContent,/一致しました/);
+    }
+});
+
+test('表記が同一でも異なる識別子なら統合しない。削除を取り消すと元の番号と識別子に戻る',async t=>{
+    const {window,el,input}=app(t);
+    await tick();
+    const book={authors:'例 太郎',title:'練習書',publisher:'練習社',year:'2024'};
+    const paper={authors:'例 太郎',title:'練習論文',journal:'練習誌',year:'2024'};
+    for(const isbn of ['9784297100339','9784297100346']) {
+        window.addCitationToList(window.formatBookCitation(book),'book',book,{isbn});
+    }
+    for(const doi of ['10.1234/first','10.1234/second']) {
+        window.addCitationToList(window.formatPaperCitation(paper),'paper',paper,{doi});
+    }
+    const list=el('ref-list');
+    assert.equal(list.children.length,4);
+    assert.equal(list.querySelector('[data-act=merge]'),null);
+    input('body-text','書籍[1][2]、論文[3][4]');
+    input('draft-list',window.numberedList());
+    assert.match(el('body-result').textContent,/同じ表記/);
+    list.children[1].querySelector('[data-act=delete]').click();
+    el('undo-removal').click();
+    assert.equal(list.children.length,4);
+    assert.match(list.children[1].textContent,/9784297100346/);
+    assert.equal(el('body-trace').querySelectorAll('a')[1].href,'https://doi.org/10.1234/second');
+});
