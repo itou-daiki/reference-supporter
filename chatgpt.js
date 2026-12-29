@@ -71,6 +71,7 @@
         $('ai-apply').disabled = true;
         $('ai-result').textContent = '';
         $('ai-evidence').textContent = '';
+        $('ai-changes').replaceChildren();
     }
     function link() {
         return chat + '?q=' + encodeURIComponent(prompt.value);
@@ -175,10 +176,9 @@
             values.date = readFields(kind).date;
         }
         if (kind === 'paper') {
-            const expected = findDoi(source.value);
-            const identifiers = [data.doi, data.evidence].map(findDoi).filter(Boolean);
-            if (expected && identifiers.some(doi => doi.toLowerCase() !== expected.toLowerCase())) {
-                throw new Error('回答のDOIが依頼した論文と一致しません。原論文を確認してください。');
+            const identifiers = [source.value, data.doi, data.evidence].map(findDoi).filter(Boolean);
+            if (new Set(identifiers.map(doi => doi.toLowerCase())).size > 1) {
+                throw new Error('依頼・回答・出典のDOIが一致しません。原論文を確認してください。');
             }
         }
         if (kind === 'book') {
@@ -196,6 +196,34 @@
         }
         return {values,evidence:data.evidence};
     }
+    function showChanges(values) {
+        const current = JSON.parse(snapshot);
+        const changes = Object.keys(values).filter(key => current[key] && current[key] !== values[key]);
+        if (!changes.length) return;
+        const table = document.createElement('table');
+        table.createCaption().textContent = '反映すると変わる入力済みの項目';
+        const header = table.createTHead().insertRow();
+        for (const label of ['項目', '現在の入力', '反映後']) {
+            const th = document.createElement('th');
+            th.scope = 'col';
+            th.textContent = label;
+            header.append(th);
+        }
+        const body = table.createTBody();
+        for (const key of changes) {
+            const row = body.insertRow();
+            const th = document.createElement('th');
+            th.scope = 'row';
+            th.textContent = SOURCES[kind].labels[key];
+            row.append(th);
+            row.insertCell().textContent = current[key];
+            const after = row.insertCell();
+            after.textContent = values[key] || '空欄になります';
+            if (!values[key]) after.className = 'will-clear';
+        }
+        $('ai-changes').append(table);
+    }
+
     function review() {
         clearCandidate();
         if (!reply.value.trim() || !prompt.value || kind === 'list') return;
@@ -204,6 +232,7 @@
             candidate = parseReply(reply.value);
             result.classList.remove('invalid');
             result.textContent = SOURCES[kind].format(candidate.values);
+            showChanges(candidate.values);
             $('ai-evidence').textContent = '回答に記載された出典（未検証）　' + candidate.evidence;
             $('ai-confirm').hidden = false;
             $('ai-confirm').scrollIntoView({block:'nearest'});

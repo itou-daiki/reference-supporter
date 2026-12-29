@@ -440,3 +440,19 @@ body:has(#ai-dialog[open]) { overflow: hidden; }
     #ai-dialog textarea { font-size: 16px; }
 }
 @media(max-width:365px) { .fetch-row .btn { font-size: 13px; } }
+
+/* Keep the original and proposed citation fields on the same line of sight. */
+#ai-changes table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 15px; }
+#ai-changes caption { text-align: left; font-weight: 700; padding-block: 3px 7px; }
+#ai-changes :is(th, td) { text-align: left; vertical-align: top; padding: 7px 9px; border-bottom: 1px solid var(--line); }
+#ai-changes th:first-child { width: 23%; }
+#ai-changes thead { background: var(--paper-2); color: var(--ink-2); }
+#ai-changes tr > :last-child { background: var(--blue-soft); color: var(--blue-dark); font-weight: 700; }
+#ai-changes td.will-clear { background: var(--warn-soft); color: var(--warn); }
+#ai-confirm #ai-evidence { margin-block: 12px; overflow-wrap: anywhere; }
+#ai-result:not(.invalid):not(:empty) { border-inline-start: 3px solid var(--blue); font-size: 16px; color: var(--ink); }
+@media (max-width: 460px) {
+    #ai-changes :is(th, td) { padding: 6px 4px; }
+}
+
+#ai-confirm { scroll-margin-block: 4rem 1rem; }

@@ -182,3 +182,24 @@ test('長いリストはURLに入れずコピーする。AIに渡す範囲を絞
     assert.equal(await p.locator('#ref-list li').count(),2);
     assert.match(await p.innerText('#ref-list'),/除外する文献/);
 });
+
+test('論文名だけで相談しても回答と出典のDOIが異なれば反映できない',async t=>{
+    const {p}=await setup(t,'paper');
+    await p.fill('#paper-title','水路の観察');
+    await p.fill('#paper-pages','12-19');
+    await p.click('.ask-ai:visible');
+    const paper={type:'paper',authors:'架空研究班',title:'水路の観察',journal:'架空通信',year:2025,
+        doi:'10.1234/abc',evidence:'https://doi.org/10.1234/other'};
+    await p.fill('#ai-reply',JSON.stringify(paper));
+    assert.match(await p.innerText('#ai-result'),/DOI/);
+    assert.ok(!await p.isVisible('#ai-checked'));
+    await p.fill('#ai-reply',JSON.stringify({...paper,evidence:'https://doi.org/10.1234/ABC'}));
+    assert.ok(await p.isVisible('#ai-checked'));
+    assert.match(await p.innerText('#ai-changes'),/12-19/);
+    assert.match(await p.innerText('#ai-changes'),/空欄になります/);
+    await p.check('#ai-checked');
+    await p.fill('#ai-reply','');
+    assert.ok(await p.isDisabled('#ai-apply'));
+    assert.equal(await p.innerText('#ai-changes'),'');
+    assert.equal(await p.inputValue('#paper-pages'),'12-19');
+});
