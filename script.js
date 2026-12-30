@@ -1208,7 +1208,7 @@ function fieldChanged(source,key) {
             query.value = '';
             delete state.queries[source];
         }
-        if (source === 'book') document.querySelectorAll('#book-results .is-selected').forEach(el=>el.classList.remove('is-selected'));
+        if (source === 'book') markBookChoice(null);
         delete state.origins[source];
         if (source === 'paper') setPaperVariants(null);
     }
@@ -1500,6 +1500,7 @@ function renderBookResults(results) {
         li.className = 'result-item';
         li.tabIndex = 0;
         li.setAttribute('role', 'button');
+        li.setAttribute('aria-pressed', 'false');
         const meta = [book.authors.join('・') || '著者不明', book.publisher || '出版社不明', book.year || '発行年不明', book.isbn ? `ISBN ${book.isbn}` : ''].filter(Boolean);
         li.innerHTML = `<span class="result-title">${escapeHtml(book.title)}</span><span class="result-source">${escapeHtml(book.source)}</span><span class="result-meta">${meta.map(m => `<span>${escapeHtml(m)}</span>`).join('')}</span>`;
         const pick = () => selectBook(book, li);
@@ -1510,12 +1511,17 @@ function renderBookResults(results) {
     list.hidden = false;
 }
 
+function markBookChoice(selected) {
+    for (const row of $('book-results').children) {
+        row.setAttribute('aria-pressed', String(row === selected));
+    }
+}
+
 async function selectBook(book, element) {
     if (readFields('book').title) rememberInput();
     invalidateRequest('book');
     const request = revisions.book;
-    document.querySelectorAll('#book-results .result-item').forEach(el => el.classList.remove('is-selected'));
-    if (element) element.classList.add('is-selected');
+    markBookChoice(element);
     state.origins.book = bookOrigin(book);
     writeFields('book', { authors: book.authors.join('・'), title: book.title, publisher: book.publisher, year: book.year, edition:'', isbn:isbnKey(book.isbn) || '' });
     $('book-fields').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -1596,24 +1602,25 @@ async function handlePaperFetch(event) {
 function setPaperVariants(variants) {
     state.paperVariants = variants;
     const box = $('paper-lang');
-    if (!variants || !(variants.ja && variants.en)) {
-        box.hidden = true;
-        return;
+    box.hidden = !(variants?.ja && variants.en);
+    markPaperLanguage(box.hidden ? null : infoLanguage({ title: $('paper-title').value }));
+}
+
+function markPaperLanguage(lang) {
+    for (const button of $('paper-lang').querySelectorAll('button')) {
+        button.setAttribute('aria-pressed', String(button.dataset.lang === lang));
     }
-    box.hidden = false;
-    const current = infoLanguage({ title: $('paper-title').value });
-    box.querySelectorAll('button').forEach(btn => btn.classList.toggle('is-active', btn.dataset.lang === current));
 }
 
 function applyPaperLanguage(lang) {
     const v = state.paperVariants && state.paperVariants[lang];
     if (!v) return;
-    const previous = $('paper-lang').querySelector('.is-active')?.dataset.lang;
+    const previous = $('paper-lang').querySelector('[aria-pressed=true]')?.dataset.lang;
     if (previous === lang) return;
     if (previous) Object.assign(state.paperVariants[previous], readFields('paper'));
     state.origins.paper = { ...state.origins.paper, source:v.source };
     writeFields('paper', v);
-    $('paper-lang').querySelectorAll('button').forEach(btn => btn.classList.toggle('is-active', btn.dataset.lang === lang));
+    markPaperLanguage(lang);
 }
 
 // ---- Webサイト ----

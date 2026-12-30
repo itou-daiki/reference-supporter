@@ -2,13 +2,15 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
+    <script src="dit-theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="color-scheme" content="light">
+    <meta name="color-scheme" content="light dark">
     <title>引用参考文献作成ツール</title>
     <meta name="description" content="書籍・論文・Webサイトの参考文献を、ISBN・DOI・URLから自動で取得して統一形式に整えるツール">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231e90ff'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='white' font-family='serif' font-weight='700'>“</text></svg>">
     <link rel="stylesheet" href="dit-foundation.css?v=20261230c">
-    <link rel="stylesheet" href="styles.css?v=20261230d">
+    <link rel="stylesheet" href="dit-chrome.css">
+    <link rel="stylesheet" href="styles.css?v=20261231a">
 </head>
 <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -25,17 +27,17 @@
         <!-- 資料の見分け方。見開きの本、図表を含む論文、ブラウザのページ -->
         <symbol id="source-book" viewBox="0 0 48 40">
             <path d="M3 7v27q11-3 21 2 10-5 21-2V7" fill="var(--dit-selected)"/>
-            <path d="M6 4q9-1 18 4 9-5 18-4v26q-9-1-18 4-9-5-18-4Z" fill="white"/>
+            <path d="M6 4q9-1 18 4 9-5 18-4v26q-9-1-18 4-9-5-18-4Z" fill="var(--dit-paper)"/>
             <path d="M24 8v26M10 12l9 2m-9 4 9 2m-9 4 7 1m12-6 9-2m-9 8 7-2"/>
             <path d="M31 5v10l3-2 3 1V4" fill="var(--dit-accent)" stroke="none"/>
         </symbol>
         <symbol id="source-paper" viewBox="0 0 48 40">
             <path d="M7 7h25v31H7z" fill="var(--dit-selected)"/>
-            <path d="M13 2h21l7 7v24H13Z" fill="white"/><path d="M34 2v7h7M18 9h11M18 14h18M18 28h18"/>
+            <path d="M13 2h21l7 7v24H13Z" fill="var(--dit-paper)"/><path d="M34 2v7h7M18 9h11M18 14h18M18 28h18"/>
             <path d="M19 25v-4h3v4zm6 0v-8h3v8zm6 0v-6h3v6z" stroke="none" fill="var(--dit-accent)"/>
         </symbol>
         <symbol id="source-website" viewBox="0 0 48 40">
-            <rect x="3" y="4" width="42" height="32" rx="3" fill="white"/>
+            <rect x="3" y="4" width="42" height="32" rx="3" fill="var(--dit-paper)"/>
             <path d="M3 12h42M9 8h1m4 0h1m4 0h1m6 0h13M9 29h29M25 18h13M25 23h10"/>
             <path d="M9 17h11v8H9z" fill="var(--dit-selected)"/><path d="m10 24 4-4 4 4" stroke="var(--dit-accent)"/>
         </symbol>
@@ -43,12 +45,16 @@
 
     <header class="topbar">
         <div class="topbar-inner">
-            <h1><svg class="brand" viewBox="0 0 44 44" aria-hidden="true">
-                <path fill="currentColor" d="M3 7h9v3H6v24h6v3H3zM41 7h-9v3h6v24h-6v3h9z"/>
-                <path fill="currentColor" d="M11 25c0-6 3-10 9-12v4c-3 1-4 3-4 5h4v8h-9zm13 0c0-6 3-10 9-12v4c-3 1-4 3-4 5h4v8h-9z"/>
-            </svg>引用参考文献作成ツール</h1>
-            <a href="#body-check" id="jump-check"><svg class="icon"><use href="#i-paper"/></svg> 原稿を点検</a>
-            <a class="dit-link" href="https://dit-lab.jp/" target="_blank" rel="noopener noreferrer"><img src="dit-lab.png" alt="DIT-Lab"></a>
+            <a data-dit-logo href="https://dit-lab.jp/" target="_blank" rel="noopener noreferrer"><img src="dit-lab.svg" alt="Dit-Lab."></a>
+            <div class="app-name">
+                <h1>引用参考文献作成ツール</h1>
+                <a data-dit-credit="header" href="https://dit-lab.jp/profile/" target="_blank" rel="noopener noreferrer">Created by Dit-Lab,(Daiki ITO)</a>
+            </div>
+            <nav class="work-links" aria-label="原稿の作業">
+                <a href="#references" id="jump-list"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg>参考文献リスト</a>
+                <a href="#body-check" id="jump-check"><svg class="icon" aria-hidden="true"><use href="#i-paper"/></svg>原稿を点検</a>
+            </nav>
+            <button type="button" data-dit-theme-toggle aria-label="ダークモード" aria-pressed="false"></button>
         </div>
     </header>
 
@@ -131,8 +137,8 @@
                     </form>
                     <p class="privacy">外部サービスで取得します。ログイン用・限定公開のURLは入力しないでください。</p>
                     <div class="notice" role="status" id="paper-notice" hidden></div>
-                    <div class="lang-switch" id="paper-lang" hidden>
-                        <span>表記:</span>
+                    <div class="lang-switch" id="paper-lang" role="group" aria-label="論文の表記" hidden>
+                        <span>表記</span>
                         <button type="button" data-lang="ja">日本語</button>
                         <button type="button" data-lang="en">English</button>
                     </div>
@@ -209,7 +215,7 @@
 
             <!-- 参考文献リスト -->
             <aside class="work-side">
-                <section class="reflist">
+                <section class="reflist" id="references" tabindex="-1" aria-label="参考文献リスト">
                     <div class="section-head">
                         <h2><span class="step">3</span>原稿に引用する</h2>
                         <label class="style-picker"><span>引用形式</span>
@@ -310,7 +316,7 @@
 
     <footer class="footer">
         <span>引用参考文献作成ツール</span>
-        <span>Created by Dit-Lab,(Daiki ITO)</span>
+        <a data-dit-credit="footer" href="https://dit-lab.jp/profile/" target="_blank" rel="noopener noreferrer">Created by Dit-Lab,(Daiki ITO)</a>
     </footer>
 
     <dialog id="ai-dialog" aria-labelledby="ai-heading">
@@ -352,7 +358,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-    <script src="script.js?v=20261230d"></script>
+    <script src="script.js?v=20261231a"></script>
     <script src="chatgpt.js?v=20261230c"></script>
 </body>
 </html>

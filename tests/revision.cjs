@@ -47,8 +47,11 @@ for (const width of [1280,390,320]) {
         await press('#book-query');
         await page.waitForSelector('#book-results li:nth-child(2)');
         await press('#book-results li:nth-child(2)');
+        assert.equal(await page.getAttribute('#book-results li:nth-child(2)','aria-pressed'),'true');
+        assert.equal(await page.getAttribute('#book-results li:first-child','aria-pressed'),'false');
         assert.equal(await page.inputValue('#book-isbn'),'9784297100346');
         await fill('book-edition','第3版');
+        assert.equal(await page.locator('#book-results [aria-pressed=true]').count(),0);
         assert.equal(await page.inputValue('#book-isbn'),'9784297100346');
         await press('#add-btn');
         await press('#book-results li:first-child');

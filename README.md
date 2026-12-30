@@ -18,6 +18,12 @@
 - ブックマークレット、または `?url=` `?doi=` `?isbn=` 付きの URL で、見ているページをそのまま送れます。
 - スマートフォン表示に対応しています。
 
+## 画面の明るさと移動
+
+最初は端末の明暗設定に合わせます。右上の月・太陽ボタンで切り替えると、同じ配信元のブラウザに選択を保存します（`dit-lab-theme`）。保存できない場合も、開いている画面では切り替えられます。
+
+「原稿を点検」から本文欄へ直接移動できます。入力欄とリストが縦に並ぶ幅では、「参考文献リスト」から登録済みの文献や記入例にも移れます。
+
 ## 本文と文献一覧を対応させる
 
 リストが空のときは、選んだ資料と引用形式に合わせて架空の記入例を表示します。例は保存やコピーの対象に入りません。
@@ -69,6 +75,9 @@ Webサイト: ページタイトル, サイト名, URL (閲覧年月日)
 .
 ├── index.html            # 画面
 ├── dit-foundation.css    # Dit-Lab共通の配色・文字・フォーカス
+├── dit-chrome.css        # 共通ロゴ・制作リンク・明暗切替の表示
+├── dit-theme.js          # 初回描画前のテーマ設定と切替
+├── dit-lab.svg           # ヘッダー用の共通ロゴ
 ├── styles.css            # 書誌入力と引用の組版
 ├── script.js             # 取得・解析・UI（依存ライブラリなし）
 ├── chatgpt.js           # 依頼文の生成、外部タブへの引き渡し、回答の確認と反映
@@ -119,5 +128,5 @@ MIT License
 
 Playwrightが使える環境で、別のターミナルから次のコマンドを実行します。ChatGPTのタブはテストで置き換えます。AIへの実送信はありません。
 
-    LESSON_URL=http://127.0.0.1:8765/ node --test --test-concurrency=1 tests/student-flow.cjs tests/chatgpt.cjs tests/verification.cjs tests/revision.cjs
-    ENGINE=webkit LESSON_URL=http://127.0.0.1:8765/ node --test --test-concurrency=1 tests/chatgpt.cjs tests/verification.cjs tests/revision.cjs
+    LESSON_URL=http://127.0.0.1:8765/ node --test --test-concurrency=1 tests/student-flow.cjs tests/chatgpt.cjs tests/verification.cjs tests/revision.cjs tests/chrome.cjs
+    ENGINE=webkit LESSON_URL=http://127.0.0.1:8765/ node --test --test-concurrency=1 tests/chatgpt.cjs tests/verification.cjs tests/revision.cjs tests/chrome.cjs

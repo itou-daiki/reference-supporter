@@ -47,7 +47,8 @@ for (const width of [1280, 390, 320]) {
             return p.evaluate(()=>window.copied);
         };
         await p.goto(base);
-        assert.equal(await p.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(255, 255, 255)');
+        assert.equal(await p.getAttribute('html','data-theme'),'dark');
+        assert.notEqual(await p.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(255, 255, 255)');
         await p.fill('#book-query','4-297-10033-9');
         await p.press('#book-query','Enter');
         await p.waitForSelector('#add-btn:enabled');
@@ -60,9 +61,12 @@ for (const width of [1280, 390, 320]) {
         await p.fill('#paper-query','10.1234/rain');
         await p.press('#paper-query','Enter');
         await p.waitForSelector('#paper-lang:visible');
+        assert.equal(await p.getAttribute('[data-lang=ja]','aria-pressed'),'true');
         await p.fill('#paper-pages','4-9');
         await p.click('#add-btn');
         await p.click('[data-lang=en]');
+        assert.equal(await p.getAttribute('[data-lang=en]','aria-pressed'),'true');
+        assert.equal(await p.getAttribute('[data-lang=ja]','aria-pressed'),'false');
         await p.click('#add-btn');
         assert.equal(await p.innerText('#ref-count'),'2 件');
         await p.click('[data-lang=ja]');
