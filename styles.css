@@ -297,11 +297,12 @@ textarea { resize:vertical; }
 #body-check { overflow-wrap:anywhere; }
 .draft-inputs, #body-trace > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
 .check-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
-#undo-removal, [data-act="merge"], [data-act="undo-edit"], #clear-body {
+#undo-removal, [data-act="merge"], [data-act="undo-edit"], #clear-body, #split-draft {
     background: none; color: var(--blue-dark); border: 0; font: inherit;
     padding: 7px 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
 }
-#body-check label { display: block; margin-top: 8px; font-weight: 600; }
+#split-draft { font-weight: 700; margin-left:auto; }
+#body-check label { display: block; padding-block: 7px; font-weight: 600; }
 #body-check textarea { display: block; margin-top: 4px; font-weight: 400; }
 #body-check small { color: var(--ink-3); }
 #body-result { white-space: pre-line; margin: 6px 0; }

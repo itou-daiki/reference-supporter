@@ -2167,7 +2167,6 @@ function renderList() {
         : '番号は固定です。引用するページや節を添えられます。';
     $('copy-numbered').textContent = author ? '著者・年で一覧をコピー' : '番号付きで一覧をコピー';
     $('copy-all-btn').hidden = author || state.list.length < 2;
-    $('draft-list').placeholder = author ? '（著者，年）で始まる文献を1行に1件' : '[1] で始まる文献を1行に1件';
     $('body-text').placeholder = author ? '引用した文（著者，2024）（p. 24）。' : '引用した文[1]（p. 24）。';
     const ol = $('ref-list');
     ol.innerHTML = '';
@@ -2339,6 +2338,47 @@ function numberedList() {
     return state.list.map(item => listLine(item)).join('\n');
 }
 
+const bibliographyHeading = /^(?:参考文献(?:一覧|リスト)?|引用文献|文献一覧)$/;
+
+function draftRow(line, author) {
+    return line.trim().match(author
+        ? /^(（[^（）\n]+，(?:\d{4}|年不明)[a-z]*）)\s*(.+)$/u
+        : /^[\[［]\s*([0-9０-９]+)\s*[\]］]\s*(.+)$/u);
+}
+
+// 見出しのない一覧は、行頭の番号だけで本文と区別しない。
+function looksLikeEntry(line) {
+    const author = byAuthor();
+    const row = draftRow(line,author);
+    if (!row) return false;
+    const text = row[2];
+    if (state.list.some(item=>entryText(item) === text)) return true;
+    if (author) return text.includes(', ') && !/[。！？.!?]$/.test(text);
+    return /\(\d{4}\), |, https?:\/\/\S+ \(/.test(text)
+        || (text.includes('：') && text.includes(', ') && / \(\d{4}\)/.test(text));
+}
+
+// 点検・コピーとも同じ範囲を使う。入力欄を書き換えるのは明示的に分けたときだけ。
+function readManuscript() {
+    const raw = $('body-text').value;
+    const separate = $('draft-list').value;
+    const lines = raw.split('\n');
+    const heading = lines.findIndex(line => bibliographyHeading.test(line.trim()));
+    // 一覧を本文の次の行に貼るときは、空行や見出しがないこともある。
+    const start = heading >= 0 ? heading : lines.findIndex(looksLikeEntry);
+    const body = start < 0 ? raw : lines.slice(0,start).join('\n').replace(/\n$/,'');
+    if (start >= 0 && separate.trim()) {
+        return {body,draft:'',issue:'両方の欄に文献一覧があります。原稿の一覧を片方だけに残してください。'};
+    }
+    const rows = start < 0 ? separate.trim().split('\n') : lines.slice(start);
+    if (bibliographyHeading.test(rows[0].trim())) rows.shift();
+    const draft = rows.join('\n');
+    if (!draft.trim() && (start >= 0 || separate.trim())) {
+        return {body,draft,issue:'文献一覧の見出しの下に書誌を貼ってください。'};
+    }
+    return {body,draft,canSplit:start >= 0};
+}
+
 // 原稿とブラウザの一覧を番号と書誌の両方で照合。行の順序は問わない。
 function compareDraft(draft, refs) {
     const issues = [];
@@ -2352,9 +2392,7 @@ function compareDraft(draft, refs) {
     }
     draft.split(/\r?\n/).forEach((line,i) => {
         if (!line.trim()) return;
-        const match = line.trim().match(byAuthor()
-            ? /^(（[^（）\n]+，(?:\d{4}|年不明)[a-z]*）)\s*(.+)$/u
-            : /^[\[［]\s*([0-9０-９]+)\s*[\]］]\s*(.+)$/u);
+        const match = draftRow(line,byAuthor());
         if (!match) {
             issues.push((i+1) + '行目は ' + (byAuthor() ? '（著者，年）' : '[番号]') + ' と書誌を1行で貼ってください。');
             return;
@@ -2434,9 +2472,9 @@ const authorPattern = /（[^（）\n]+，(?:\d{4}|年不明)[a-z]*）/g;
 const citationPattern = /([\[［][ \t　]*)([0-9０-９]+)([ \t　]*[\]］])/g;
 
 // 元の文を1回だけ走査する。[1]→[2] と [2]→[1] が同時にあっても二重置換しない。
-function sequentialCopy() {
+function sequentialCopy(source = readManuscript().body) {
     const order = new Map(state.list.map((item,i) => [String(item.number), String(i+1)]));
-    const body = $('body-text').value.replace(citationPattern,
+    const body = source.replace(citationPattern,
         (_,left,digits,right) => {
             let n = order.get(digits.normalize('NFKC'));
             if (/^[０-９]+$/.test(digits)) n = n.replace(/\d/g, d => String.fromCharCode(d.charCodeAt(0)+0xfee0));
@@ -2448,10 +2486,15 @@ function sequentialCopy() {
 
 // 本文・原稿の一覧はDOM内だけで読み、保存データやAI用の依頼文には含めない。
 function checkBody() {
-    const body = $('body-text').value.trim();
-    const draft = $('draft-list').value;
+    const manuscript = readManuscript();
+    const {draft,issue,canSplit} = manuscript;
+    const body = manuscript.body.trim();
     const result = $('body-result');
     const author = byAuthor();
+    $('split-draft').hidden = !canSplit;
+    $('split-draft').textContent = body ? '本文と一覧を分ける' : '一覧欄に移す';
+    $('draft-list').placeholder = canSplit ? '本文欄の一覧を使用中です。'
+        : author ? '（著者，年）で始まる文献を1行に1件' : '[1] で始まる文献を1行に1件';
     const occurrences = [...body.matchAll(author ? authorPattern : citationPattern)];
     for (const m of occurrences) m.key = author ? m[0] : '[' + m[2].normalize('NFKC') + ']';
     const cited = new Set(occurrences.map(m => m.key));
@@ -2467,7 +2510,7 @@ function checkBody() {
     const difference = (a,b) => [...a].filter(n => !b.has(n)).join(' ');
     const missing = difference([...cited].filter(n => !merged.has(n)), refs);
     const unused = difference(refs.keys(), cited);
-    const issues = [];
+    const issues = issue ? [issue] : [];
     const unit = author ? '著者・年' : '番号';
     if (author && state.list.some(item=>!item.values)) issues.push('項目のない文献があります。番号方式を使うか、原典から登録し直してください。');
     if (body) {
@@ -2487,7 +2530,9 @@ function checkBody() {
     }
     const comparison = draft.trim() ? compareDraft(draft, refs) : null;
     if (comparison?.issues.length) {
-        issues.push(...comparison.issues,'本文がどの資料を指すか、原稿と今の一覧を見比べてください。');
+        issues.push(...comparison.issues,body
+            ? '本文がどの資料を指すか、原稿と今の一覧を見比べてください。'
+            : '本文は未照合です。');
     }
     let summary = '';
     if (draft.trim()) {
@@ -2498,7 +2543,8 @@ function checkBody() {
     result.textContent = issues.join('\n') || summary;
     result.classList.toggle('invalid',issues.length > 0);
     result.classList.toggle('partial',!draft.trim() || !body);
-    showTrace(body, occurrences, refs, merged, comparison?.differences);
+    // 一覧を特定できない間は、今の書誌を原稿の出典として並べない。
+    showTrace(body, issue ? [] : occurrences, refs, merged, comparison?.differences);
     const changes = state.list.flatMap((item,i) => item.number === i+1 ? [] : ['[' + item.number + '] → [' + (i+1) + ']']);
     const offer = !author && body && !issues.length && changes.length > 0;
     $('copy-other-style').hidden = !body || issues.length > 0 || state.list.some(item=>!item.values);
@@ -2507,6 +2553,7 @@ function checkBody() {
     $('sequence-map').textContent = offer
         ? 'コピーする文だけを一覧の順に振り直します。' + changes.join('、') + '。原稿では本文と一覧の両方を貼り替えてください。'
         : '';
+    return manuscript;
 }
 
 function downloadList() {
@@ -2782,19 +2829,27 @@ function init() {
     $('body-text').addEventListener('input', checkBody);
     $('undo-removal').addEventListener('click', undoRemoval);
     $('draft-list').addEventListener('input', checkBody);
-    $('copy-other-style').addEventListener('click',async()=>{
+    $('split-draft').addEventListener('click',()=>{
+        const {body,draft,canSplit} = readManuscript();
+        if (!canSplit) return;
+        $('body-text').value = body;
+        $('draft-list').value = draft;
         checkBody();
+        $(body.trim() ? 'draft-list' : 'body-text').focus();
+    });
+    $('copy-other-style').addEventListener('click',async()=>{
+        const source = checkBody().body;
         if ($('copy-other-style').hidden) return;
         const author = byAuthor();
         const labels = new Map(state.list.map(item=>[markerLabel(item),markerLabel(item,!author)]));
-        const body = $('body-text').value.replace(author ? authorPattern : citationPattern,
+        const body = source.replace(author ? authorPattern : citationPattern,
             (mark,left,digits)=>labels.get(author ? mark : '['+digits.normalize('NFKC')+']'));
         const list = state.list.map(item=>listLine(item,!author)).join('\n');
         if (await copyText(body + '\n\n参考文献\n' + list)) showToast('本文と文献一覧を一緒にコピーしました');
     });
     $('copy-sequential').addEventListener('click', async () => {
-        checkBody();
-        if (!$('copy-sequential').hidden && await copyText(sequentialCopy())) showToast('本文と文献一覧を連番でコピーしました');
+        const source = checkBody().body;
+        if (!$('copy-sequential').hidden && await copyText(sequentialCopy(source))) showToast('本文と文献一覧を連番でコピーしました');
     });
     $('clear-body').addEventListener('click', () => {
         $('body-text').value = '';

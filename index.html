@@ -8,7 +8,7 @@
     <meta name="description" content="書籍・論文・Webサイトの参考文献を、ISBN・DOI・URLから自動で取得して統一形式に整えるツール">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231e90ff'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='white' font-family='serif' font-weight='700'>“</text></svg>">
     <link rel="stylesheet" href="dit-foundation.css?v=20261230c">
-    <link rel="stylesheet" href="styles.css?v=20261230c">
+    <link rel="stylesheet" href="styles.css?v=20261230d">
 </head>
 <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -252,12 +252,17 @@
         <details id="body-check">
             <summary><svg class="icon"><use href="#i-paper"/></svg> 本文の引用と文献一覧を点検</summary>
             <div class="draft-inputs">
-                <label>原稿の本文（文献一覧を除く）
+                <div>
+                    <label for="body-text">原稿の本文（末尾の文献一覧も可）</label>
                     <textarea id="body-text" rows="4" spellcheck="false" autocomplete="off" placeholder="引用した文[1]（p. 24）。"></textarea>
-                </label>
-                <label>原稿末尾の文献一覧（任意）
+                </div>
+                <div>
+                    <div class="check-tools">
+                        <label for="draft-list">原稿の文献一覧（任意）</label>
+                        <button type="button" id="split-draft" hidden></button>
+                    </div>
                     <textarea id="draft-list" rows="4" spellcheck="false" autocomplete="off" placeholder="[1] で始まる文献を1行に1件"></textarea>
-                </label>
+                </div>
             </div>
             <div class="check-tools">
                 <small>貼った内容は保存・送信しません。</small>
@@ -347,7 +352,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-    <script src="script.js?v=20261230c"></script>
+    <script src="script.js?v=20261230d"></script>
     <script src="chatgpt.js?v=20261230c"></script>
 </body>
 </html>

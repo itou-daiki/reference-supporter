@@ -694,3 +694,95 @@ test('引用箇所のEnterで本文用にコピーし、変換確定とキーの
     press({});
     assert.deepEqual(copies,['[1]（第2節）']);
 });
+
+test('全文の再貼付で同じ本の2か所と同著者の別作品を保ち、形式を往復しても一覧は1つ',async t=>{
+    const ui=app(t);const {window,input,el}=ui;await tick();
+    let copied;window.navigator.clipboard={writeText:async text=>{copied=text;}};
+    addPracticeBook(ui,'音の反射','初版','音響部');
+    addPracticeBook(ui,'音の強さ','','音響部');
+    const body='　壁の材質[1]（p. 8）。\n距離[1]（p. 36）。強さ[2]（図5）。\n';
+    const original=body+'\n\n参考文献\n'+window.numberedList();
+    input('body-text',original);
+    assert.equal(el('body-trace').querySelectorAll(':scope > div').length,3);
+    assert.match(el('body-result').textContent,/書誌が一致/);
+    el('copy-other-style').click();
+    assert.match(copied,/2022a）.*p\. 36.*2022b）.*図5/);
+    el('citation-style').value='author';
+    el('citation-style').dispatchEvent(new window.Event('change'));
+    input('body-text',copied);
+    assert.match(el('body-result').textContent,/書誌が一致/);
+    el('copy-other-style').click();
+    assert.equal(copied,original);
+});
+
+test('全文の旧版・二重貼付・後書きは上書きや切り捨てをせず、訂正後のみ連番でコピー',async t=>{
+    const ui=app(t);const {window,input,el}=ui;await tick();
+    let copied;window.navigator.clipboard={writeText:async text=>{copied=text;}};
+    addPracticeBook(ui,'砂の色','第2版');
+    addPracticeBook(ui,'砂の粒径');
+    el('ref-list').lastElementChild.querySelector('[data-act=up]').click();
+    const body='色[1]（p. 5）。粒径［２］（表1）。';
+    const list=window.numberedList();
+    const original=body+'\n\n参考文献\n'+list;
+    const stale=original.replace('第2版','初版');
+    input('body-text',stale);
+    assert.match(el('body-result').textContent,/初版[\s\S]*第2版/);
+    assert.match(el('body-trace').textContent,/p\. 5.*初版.*第2版/);
+    for (const id of ['copy-sequential','copy-other-style']) {
+        assert.ok(el(id).hidden);
+        el(id).click();
+        assert.equal(copied,undefined);
+    }
+    input('draft-list',list);
+    assert.match(el('body-result').textContent,/両方/);
+    assert.equal(el('body-trace').textContent,'');
+    assert.ok(el('split-draft').hidden);
+    el('split-draft').click();
+    assert.equal(el('body-text').value,stale);
+    assert.equal(el('draft-list').value,list);
+    input('draft-list','');
+    for (const gap of ['\n','\n\n']) {
+        input('body-text',stale.replace('\n\n参考文献\n',gap));
+        assert.ok(el('copy-other-style').hidden);
+        assert.match(el('body-result').textContent,/初版[\s\S]*第2版/);
+    }
+    input('body-text',original+'\n補足はここに残す。');
+    assert.ok(el('copy-other-style').hidden);
+    assert.ok(el('copy-sequential').hidden);
+    input('body-text',original);
+    el('copy-sequential').click();
+    assert.equal(copied,'色[2]（p. 5）。粒径［１］（表1）。\n\n参考文献\n'+list.replace('[2]','[1]').replace('\n[1]','\n[2]'));
+    el('split-draft').click();
+    assert.equal(el('body-text').value,body);
+    assert.equal(el('draft-list').value,list);
+});
+
+test('一覧だけの貼り違いは本文に数えず移動できる。行頭に番号がある文と見出しの言及は残す',async t=>{
+    const ui=app(t);const {window,input,el}=ui;await tick();
+    addPracticeBook(ui,'色見本','改訂版');
+    const list=window.numberedList();
+    input('body-text',list);
+    assert.equal(el('body-trace').textContent,'');
+    assert.ok(el('copy-other-style').hidden);
+    assert.ok(!el('split-draft').hidden);
+    el('split-draft').click();
+    assert.equal(el('body-text').value,'');
+    assert.equal(el('draft-list').value,list);
+    assert.equal(window.document.activeElement,el('body-text'));
+    input('body-text','[1]（p. 21）の参考文献をたどった。');
+    assert.match(el('body-result').textContent,/書誌が一致/);
+    el('clear-body').click();
+    assert.ok(el('split-draft').hidden);
+    input('body-text','[1] によると、色の見え方は変わる。');
+    assert.match(el('body-result').textContent,/一覧は未照合/);
+    input('draft-list','参考文献\n'+list);
+    assert.match(el('body-result').textContent,/書誌が一致/);
+    el('clear-body').click();
+    el('citation-style').value='author';
+    el('citation-style').dispatchEvent(new window.Event('change'));
+    const authorList=window.numberedList();
+    input('body-text',authorList);
+    assert.ok(!el('split-draft').hidden);
+    input('body-text',authorList.split('）')[0]+'） Under different lighting, colors change.');
+    assert.match(el('body-result').textContent,/一覧は未照合/);
+});
