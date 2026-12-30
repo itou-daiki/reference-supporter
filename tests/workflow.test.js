@@ -606,3 +606,91 @@ test('年度だけ記されたWeb資料と正しい英字入りDOIを受け付�
     assert.equal(window.publicAddress('https://example.org/doc#access_token=sample'),false);
     await assert.rejects(window.resolveLineToCitation('https://example.org/share?key=sample'),/公開URL/);
 });
+
+test('版の訂正と取り消しは、同じ文献の入力・コピーにも反映し、別の下書きは守る', async t => {
+    const ui = app(t);
+    const { window, input, el } = ui;
+    await tick();
+    window.confirm = () => true;
+    let copied;
+    window.navigator.clipboard = { writeText: async text => { copied = text; } };
+    addPracticeBook(ui, '月の観察', '第2版');
+    const press = act => el('ref-list').querySelector('[data-act='+act+']').click();
+    press('edit');
+    input('book-edition','第3版');
+    el('replace-entry').click();
+    el('copy-btn').click();
+    assert.match(copied,/第3版/);
+    assert.equal(copied,el('ref-list').querySelector('.ref-text').textContent);
+    press('undo-edit');
+    assert.equal(el('book-edition').value,'第2版');
+    input('book-title','未登録の別作品');
+    press('edit');
+    input('book-edition','初版');
+    el('replace-entry').click();
+    assert.equal(el('book-title').value,'未登録の別作品');
+    assert.equal(el('book-edition').value,'第2版');
+    assert.match(window.numberedList(),/初版/);
+});
+
+test('書誌の形式エラーは該当欄に表示し、訂正と資料切替に追随する', async t => {
+    const { el,input,select } = app(t);
+    await tick();
+    input('book-year','2O12');
+    assert.equal(el('book-year').getAttribute('aria-invalid'),'true');
+    assert.match(el(el('book-year').getAttribute('aria-errormessage')).textContent,/西暦/);
+    select('website');
+    input('web-date','2025.02.29');
+    assert.equal(el('web-date').getAttribute('aria-invalid'),'true');
+    input('web-date','2024.02.29');
+    assert.notEqual(el('web-date').getAttribute('aria-invalid'),'true');
+    select('book');
+    assert.equal(el('book-year').getAttribute('aria-invalid'),'true');
+    input('book-year','2012');
+    assert.notEqual(el('book-year').getAttribute('aria-invalid'),'true');
+});
+
+test('引用箇所を含む本文用の表示はコピーと一致し、例示を文献に混ぜない', async t => {
+    const ui = app(t);
+    const {window,el,select} = ui;
+    await tick();
+    const bookExample = el('ref-empty').textContent;
+    select('paper');
+    assert.notEqual(el('ref-empty').textContent,bookExample);
+    assert.equal(window.numberedList(),'');
+    select('book');
+    let copied;
+    window.navigator.clipboard = {writeText: async text => {copied = text;}};
+    addPracticeBook(ui,'新しい資料');
+    const first = selector => el('ref-list').querySelector(selector);
+    const locator=first('[data-act=locator]');
+    locator.value='１２–１４';
+    locator.dispatchEvent(new window.Event('input'));
+    for (const style of ['number','author']) {
+        el('citation-style').value=style;
+        el('citation-style').dispatchEvent(new window.Event('change'));
+        first('[data-act=cite]').click();
+        assert.match(copied,/pp. 12–14/);
+        assert.equal(first('.marker').textContent,copied);
+        assert.doesNotMatch(window.numberedList(),/12–14/);
+    }
+});
+
+test('引用箇所のEnterで本文用にコピーし、変換確定とキーの長押しではコピーしない', async t => {
+    const ui = app(t);
+    const {window,el} = ui;
+    await tick();
+    const copies = [];
+    window.navigator.clipboard = {writeText:async text=>{copies.push(text);}};
+    addPracticeBook(ui,'光の記録');
+    const input = el('ref-list').querySelector('[data-act=locator]');
+    input.value = '第2節';
+    const press = options=>input.dispatchEvent(new window.KeyboardEvent('keydown',{
+        key:'Enter',bubbles:true,cancelable:true,...options
+    }));
+    press({isComposing:true});
+    press({repeat:true});
+    assert.deepEqual(copies,[]);
+    press({});
+    assert.deepEqual(copies,['[1]（第2節）']);
+});

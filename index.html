@@ -7,7 +7,8 @@
     <title>引用参考文献作成ツール</title>
     <meta name="description" content="書籍・論文・Webサイトの参考文献を、ISBN・DOI・URLから自動で取得して統一形式に整えるツール">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231e90ff'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='white' font-family='serif' font-weight='700'>“</text></svg>">
-    <link rel="stylesheet" href="styles.css?v=20261230b">
+    <link rel="stylesheet" href="dit-foundation.css?v=20261230c">
+    <link rel="stylesheet" href="styles.css?v=20261230c">
 </head>
 <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -21,82 +22,114 @@
         <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v6M12 7.5v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+        <!-- 資料の見分け方。見開きの本、図表を含む論文、ブラウザのページ -->
+        <symbol id="source-book" viewBox="0 0 48 40">
+            <path d="M3 7v27q11-3 21 2 10-5 21-2V7" fill="var(--dit-selected)"/>
+            <path d="M6 4q9-1 18 4 9-5 18-4v26q-9-1-18 4-9-5-18-4Z" fill="white"/>
+            <path d="M24 8v26M10 12l9 2m-9 4 9 2m-9 4 7 1m12-6 9-2m-9 8 7-2"/>
+            <path d="M31 5v10l3-2 3 1V4" fill="var(--dit-accent)" stroke="none"/>
+        </symbol>
+        <symbol id="source-paper" viewBox="0 0 48 40">
+            <path d="M7 7h25v31H7z" fill="var(--dit-selected)"/>
+            <path d="M13 2h21l7 7v24H13Z" fill="white"/><path d="M34 2v7h7M18 9h11M18 14h18M18 28h18"/>
+            <path d="M19 25v-4h3v4zm6 0v-8h3v8zm6 0v-6h3v6z" stroke="none" fill="var(--dit-accent)"/>
+        </symbol>
+        <symbol id="source-website" viewBox="0 0 48 40">
+            <rect x="3" y="4" width="42" height="32" rx="3" fill="white"/>
+            <path d="M3 12h42M9 8h1m4 0h1m4 0h1m6 0h13M9 29h29M25 18h13M25 23h10"/>
+            <path d="M9 17h11v8H9z" fill="var(--dit-selected)"/><path d="m10 24 4-4 4 4" stroke="var(--dit-accent)"/>
+        </symbol>
     </svg>
 
     <header class="topbar">
         <div class="topbar-inner">
-            <div>
-                <h1>引用参考文献作成ツール</h1>
-                <p>書籍・論文・Webサイトの情報から参考文献を作成</p>
-            </div>
+            <h1><svg class="brand" viewBox="0 0 44 44" aria-hidden="true">
+                <path fill="currentColor" d="M3 7h9v3H6v24h6v3H3zM41 7h-9v3h6v24h-6v3h9z"/>
+                <path fill="currentColor" d="M11 25c0-6 3-10 9-12v4c-3 1-4 3-4 5h4v8h-9zm13 0c0-6 3-10 9-12v4c-3 1-4 3-4 5h4v8h-9z"/>
+            </svg>引用参考文献作成ツール</h1>
+            <a href="#body-check" id="jump-check"><svg class="icon"><use href="#i-paper"/></svg> 原稿を点検</a>
             <a class="dit-link" href="https://dit-lab.jp/" target="_blank" rel="noopener noreferrer"><img src="dit-lab.png" alt="DIT-Lab"></a>
         </div>
     </header>
 
     <main class="page">
-        <nav class="source-switch" aria-label="文献の種類">
-            <button class="source-btn is-active" data-source="book" type="button" aria-pressed="true">
-                <svg class="icon"><use href="#i-book"/></svg>
-                <span class="source-label">書籍</span>
-                <span class="source-hint">ISBN・書名から検索</span>
-            </button>
-            <button class="source-btn" data-source="paper" type="button" aria-pressed="false">
-                <svg class="icon"><use href="#i-paper"/></svg>
-                <span class="source-label">論文</span>
-                <span class="source-hint">DOI・J-STAGE の URL</span>
-            </button>
-            <button class="source-btn" data-source="website" type="button" aria-pressed="false">
-                <svg class="icon"><use href="#i-globe"/></svg>
-                <span class="source-label">Webサイト</span>
-                <span class="source-hint">ページの URL</span>
-            </button>
-        </nav>
-
         <div class="workspace">
             <div class="work-main">
+                <div class="section-head">
+                    <h2><span class="step">1</span>資料を探す</h2>
+                    <button class="bulk-toggle" id="bulk-toggle" type="button" aria-controls="bulk-body" aria-expanded="false">
+                        <svg class="icon"><use href="#i-plus"/></svg><span>一括取込</span>
+                    </button>
+                </div>
+                <div class="bulk-body" id="bulk-body" hidden>
+                    <label for="bulk-input">まとめて取り込む URL・DOI・ISBN</label>
+                    <textarea id="bulk-input" rows="5" placeholder="公開URL・DOI・ISBNを1行に1つずつ"></textarea>
+                    <div class="bulk-actions">
+                        <button class="btn btn-primary" id="bulk-run-btn" type="button">
+                            <svg class="icon"><use href="#i-arrow"/></svg><span>取り込んでリストに追加</span>
+                        </button>
+                    </div>
+                    <div class="notice" role="status" id="bulk-notice" hidden></div>
+                    <ul class="bulk-log" id="bulk-log"></ul>
+                </div>
+                <nav class="source-switch" aria-label="文献の種類">
+                    <button class="source-btn is-active" data-source="book" type="button" aria-pressed="true">
+                        <svg class="source-art" aria-hidden="true"><use href="#source-book"/></svg>
+                        <span class="source-label">書籍</span>
+                        <span class="source-hint">ISBN・書名</span>
+                    </button>
+                    <button class="source-btn" data-source="paper" type="button" aria-pressed="false">
+                        <svg class="source-art" aria-hidden="true"><use href="#source-paper"/></svg>
+                        <span class="source-label">論文</span>
+                        <span class="source-hint">DOI・URL</span>
+                    </button>
+                    <button class="source-btn" data-source="website" type="button" aria-pressed="false">
+                        <svg class="source-art" aria-hidden="true"><use href="#source-website"/></svg>
+                        <span class="source-label">Webサイト</span>
+                        <span class="source-hint">ページのURL</span>
+                    </button>
+                </nav>
                 <!-- 書籍 -->
                 <section class="panel is-active" id="panel-book" data-panel="book">
-                    <div class="panel-head">
-                        <h2>書籍を探す</h2>
-                        <p>裏表紙のISBN（本の番号）か書名で検索し、本の巻末にある奥付と見比べます。直接入力もできます。</p>
-                    </div>
                     <form class="fetch-row" id="book-form" autocomplete="off">
                         <label class="sr-only" for="book-query">ISBN または書名</label>
-                        <input id="book-query" type="text" inputmode="search" placeholder="例: 978-4-297-10033-9" enterkeyhint="search">
+                        <input id="book-query" type="text" inputmode="search" placeholder="ISBN または書名" enterkeyhint="search">
                         <button class="btn btn-primary" id="book-search-btn" type="submit">
                             <svg class="icon"><use href="#i-search"/></svg><span>検索</span>
                         </button>
                         <button class="btn btn-secondary ask-ai" type="button" aria-haspopup="dialog">ChatGPTに相談</button>
                     </form>
+                    <p class="privacy">公開資料を外部検索します。手入力もできます。</p>
                     <div class="notice" role="status" id="book-notice" hidden></div>
                     <ol class="results" id="book-results" hidden></ol>
 
                     <div class="fields" id="book-fields">
+                        <div class="section-head">
+                            <h2><span class="step">2</span>書誌を整える</h2>
+                            <span class="guide"><span class="key">必須</span>本の奥付と照合</span>
+                        </div>
                         <div class="field-grid">
-                            <label class="field"><span class="field-label">著者名 <em>必須</em></span><input id="book-authors" type="text" placeholder="例: 山田明憲"><small>複数の著者は「・」で区切ります</small></label>
-                            <label class="field"><span class="field-label">書名 <em>必須</em></span><input id="book-title" type="text" placeholder="例: 大分県の鳥類"></label>
-                            <label class="field"><span class="field-label">出版社 <em>必須</em></span><input id="book-publisher" type="text" placeholder="例: 技術評論社"></label>
-                            <label class="field field-narrow"><span class="field-label">発行年 <em>必須</em></span><input id="book-year" type="text" inputmode="numeric" placeholder="例: 2018"></label>
-                            <label class="field field-narrow"><span class="field-label">版表示（任意）</span><input id="book-edition" type="text" placeholder="例: 第2版"></label>
-                            <label class="field field-wide"><span class="field-label">ISBN</span><input id="book-isbn" type="text" placeholder="奥付で確認できた場合"></label>
+                            <label class="field col-12"><span class="field-label main-label">書名</span><textarea rows="1" class="work-title" id="book-title" placeholder="例: 月と星の観察ノート" required></textarea></label>
+                            <label class="field col-12"><span class="field-label main-label">著者名</span><input id="book-authors" type="text" placeholder="複数名は「・」で区切る" required></label>
+                            <label class="field col-6"><span class="field-label main-label">出版社</span><input id="book-publisher" type="text" placeholder="例: 星空出版" required></label>
+                            <label class="field col-6"><span class="field-label">発行年</span><input id="book-year" type="text" inputmode="numeric" placeholder="西暦" required></label>
+                            <label class="field col-6"><span class="field-label main-label">版表示</span><input id="book-edition" type="text" placeholder="第2版"></label>
+                            <label class="field col-6"><span class="field-label">ISBN</span><input id="book-isbn" type="text" placeholder="任意"></label>
                         </div>
                     </div>
                 </section>
 
                 <!-- 論文 -->
                 <section class="panel" id="panel-paper" data-panel="paper">
-                    <div class="panel-head">
-                        <h2>論文を取り込む</h2>
-                        <p>DOI（例: 10.15077/jjet.43041）、DOI を含む URL、J-STAGE や学術誌の記事 URL のいずれでも構いません。</p>
-                    </div>
                     <form class="fetch-row" id="paper-form" autocomplete="off">
                         <label class="sr-only" for="paper-query">DOI または URL</label>
-                        <input id="paper-query" type="text" inputmode="url" placeholder="例: https://www.jstage.jst.go.jp/article/jjet/44/1/44_43041/_article/-char/ja/" enterkeyhint="go">
+                        <input id="paper-query" type="text" inputmode="url" placeholder="DOI・J-STAGE・学術誌のURL" enterkeyhint="go">
                         <button class="btn btn-primary" id="paper-fetch-btn" type="submit">
                             <svg class="icon"><use href="#i-arrow"/></svg><span>取り込む</span>
                         </button>
                         <button class="btn btn-secondary ask-ai" type="button" aria-haspopup="dialog">ChatGPTに相談</button>
                     </form>
+                    <p class="privacy">外部サービスで取得します。ログイン用・限定公開のURLは入力しないでください。</p>
                     <div class="notice" role="status" id="paper-notice" hidden></div>
                     <div class="lang-switch" id="paper-lang" hidden>
                         <span>表記:</span>
@@ -105,43 +138,48 @@
                     </div>
 
                     <div class="fields" id="paper-fields">
+                        <div class="section-head">
+                            <h2><span class="step">2</span>書誌を整える</h2>
+                            <span class="guide"><span class="key">必須</span>掲載誌と照合</span>
+                        </div>
                         <div class="field-grid">
-                            <label class="field field-wide"><span class="field-label">著者名 <em>必須</em></span><input id="paper-authors" type="text" placeholder="例: 豆田町子・山田太郎"><small>原論文の順に「・」で全員を区切ります</small></label>
-                            <label class="field field-wide"><span class="field-label">論文タイトル <em>必須</em></span><input id="paper-title" type="text" placeholder="例: 大分川の水質"></label>
-                            <label class="field"><span class="field-label">雑誌名 <em>必須</em></span><input id="paper-journal" type="text" placeholder="例: 水の友"></label>
-                            <label class="field field-narrow"><span class="field-label">巻</span><input id="paper-volume" type="text" inputmode="numeric" placeholder="50"></label>
-                            <label class="field field-narrow"><span class="field-label">号</span><input id="paper-issue" type="text" inputmode="numeric" placeholder="10"></label>
-                            <label class="field field-narrow"><span class="field-label">ページ</span><input id="paper-pages" type="text" placeholder="45-50"><small>「pp.」は自動で付きます</small></label>
-                            <label class="field field-narrow"><span class="field-label">発表年 <em>必須</em></span><input id="paper-year" type="text" inputmode="numeric" placeholder="2016"></label>
-                            <label class="field field-wide"><span class="field-label">DOI</span><input id="paper-doi" type="text" placeholder="原論文で確認できた場合"></label>
+                            <label class="field col-12"><span class="field-label main-label">論文名</span><textarea rows="1" class="work-title" id="paper-title" placeholder="例: 星空の明るさと観測条件" required></textarea></label>
+                            <label class="field col-12"><span class="field-label main-label">著者名</span><input id="paper-authors" type="text" placeholder="原論文の順に「・」で区切る" required></label>
+                            <label class="field col-7"><span class="field-label main-label">雑誌名</span><input id="paper-journal" type="text" placeholder="例: 観測研究" required></label>
+                            <label class="field col-5"><span class="field-label">発表年</span><input id="paper-year" type="text" inputmode="numeric" placeholder="西暦" required></label>
+                            <label class="field col-3"><span class="field-label main-label">巻</span><input id="paper-volume" type="text" inputmode="numeric" placeholder="12"></label>
+                            <label class="field col-3"><span class="field-label">号</span><input id="paper-issue" type="text" inputmode="numeric" placeholder="3"></label>
+                            <label class="field col-6"><span class="field-label">掲載ページ</span><input id="paper-pages" type="text" placeholder="例: 21-34"></label>
+                            <label class="field col-12"><span class="field-label main-label">DOI</span><input id="paper-doi" type="text" placeholder="原論文にあれば入力"></label>
                         </div>
                     </div>
                 </section>
 
                 <!-- Webサイト -->
                 <section class="panel" id="panel-website" data-panel="website">
-                    <div class="panel-head">
-                        <h2>Web ページを取り込む</h2>
-                        <p>タイトルとサイト名を取得します。著者や公開日が分からないときは空欄にします。</p>
-                    </div>
                     <form class="fetch-row" id="web-form" autocomplete="off">
                         <label class="sr-only" for="web-query">ページの URL</label>
-                        <input id="web-query" type="url" inputmode="url" placeholder="例: https://kou.oita-ed.jp/hita/" enterkeyhint="go">
+                        <input id="web-query" type="url" inputmode="url" placeholder="公開ページのURL" enterkeyhint="go">
                         <button class="btn btn-primary" id="web-fetch-btn" type="submit">
                             <svg class="icon"><use href="#i-arrow"/></svg><span>取り込む</span>
                         </button>
                         <button class="btn btn-secondary ask-ai" type="button" aria-haspopup="dialog">ChatGPTに相談</button>
                     </form>
+                    <p class="privacy">外部サービスで取得します。ログイン用・限定公開のURLは入力しないでください。</p>
                     <div class="notice" role="status" id="web-notice" hidden></div>
 
                     <div class="fields" id="web-fields">
+                        <div class="section-head">
+                            <h2><span class="step">2</span>書誌を整える</h2>
+                            <span class="guide"><span class="key">必須</span>元ページと照合</span>
+                        </div>
                         <div class="field-grid">
-                            <label class="field field-wide"><span class="field-label">ページタイトル <em>必須</em></span><input id="web-title" type="text" placeholder="例: 日田高校の概要"></label>
-                            <label class="field"><span class="field-label">サイト名 <em>必須</em></span><input id="web-site" type="text" placeholder="例: 大分県立日田高等学校"></label>
-                            <label class="field"><span class="field-label">著者・団体名</span><input id="web-authors" type="text" placeholder="ページに明記されている場合"></label>
-                            <label class="field field-wide"><span class="field-label">URL <em>必須</em></span><input id="web-url" type="url" placeholder="例: https://kou.oita-ed.jp/hita/"></label>
-                            <label class="field"><span class="field-label">公開日・更新日</span><input id="web-published" type="text" placeholder="例: 2024 または 2024.03.15"></label>
-                            <label class="field"><span class="field-label">閲覧年月日 <em>必須</em></span><input id="web-date" type="text" placeholder="例: 2026.09.15"></label>
+                            <label class="field col-12"><span class="field-label main-label">ページ名</span><textarea rows="1" class="work-title" id="web-title" placeholder="例: 星図の読み方" required></textarea></label>
+                            <label class="field col-12"><span class="field-label main-label">サイト名</span><input id="web-site" type="text" placeholder="例: 星空資料室" required></label>
+                            <label class="field col-12"><span class="field-label main-label">URL</span><input id="web-url" type="url" placeholder="https://example.org/" required></label>
+                            <label class="field col-6"><span class="field-label main-label">閲覧日</span><input id="web-date" type="text" placeholder="2026.03.15" required></label>
+                            <label class="field col-6"><span class="field-label">公開・更新日</span><input id="web-published" type="text" placeholder="年または年月日"></label>
+                            <label class="field col-12"><span class="field-label main-label">著者・団体</span><input id="web-authors" type="text" placeholder="ページに明記されていれば入力"></label>
                         </div>
                     </div>
                 </section>
@@ -149,19 +187,19 @@
                 <!-- 出力 -->
                 <section class="output" aria-live="polite">
                     <div class="output-head">
-                        <h2>参考文献のプレビュー</h2>
+                        <h3>書誌のプレビュー</h3>
                         <span class="output-note" id="output-note">項目を入力すると、ここに表示されます</span>
                     </div>
                     <div class="citation" id="citation-preview" tabindex="0"><span class="placeholder">まだ項目が入力されていません</span></div>
                     <div id="output-review" class="review"></div>
                     <div class="output-actions">
-                        <button class="btn btn-primary" id="copy-btn" type="button" disabled>
-                            <svg class="icon"><use href="#i-copy"/></svg><span>コピー</span>
-                        </button>
-                        <button class="btn btn-secondary" id="add-btn" type="button" disabled>
+                        <button class="btn btn-primary" id="add-btn" type="button" disabled>
                             <svg class="icon"><use href="#i-plus"/></svg><span>リストに追加</span>
                         </button>
-                        <button class="btn btn-secondary" id="replace-entry" type="button" hidden></button>
+                        <button class="btn btn-primary" id="replace-entry" type="button" hidden></button>
+                        <button class="btn btn-secondary" id="copy-btn" type="button" disabled>
+                            <svg class="icon"><use href="#i-copy"/></svg><span>コピー</span>
+                        </button>
                         <button class="btn btn-ghost" id="cancel-edit" type="button" hidden>修正をやめる</button>
                         <button class="btn btn-ghost" id="reset-btn" type="button">入力をクリア</button>
                         <button class="btn btn-ghost" id="restore-fields" type="button" hidden>消した入力を戻す</button>
@@ -172,58 +210,53 @@
             <!-- 参考文献リスト -->
             <aside class="work-side">
                 <section class="reflist">
-                    <div class="reflist-head">
-                        <h2>参考文献リスト</h2>
-                        <span class="count" id="ref-count">0 件</span>
+                    <div class="section-head">
+                        <h2><span class="step">3</span>原稿に引用する</h2>
+                        <label class="style-picker"><span>引用形式</span>
+                            <select id="citation-style">
+                                <option value="number">番号</option>
+                                <option value="author">著者・年</option>
+                            </select>
+                        </label>
                     </div>
-                    <p class="reflist-help">このブラウザに保存されます。</p>
-                    <label class="style-picker">引用形式
-                        <select id="citation-style">
-                            <option value="number">番号</option>
-                            <option value="author">著者・年</option>
-                        </select>
-                    </label>
+                    <div class="reflist-head">
+                        <h3>参考文献リスト <span id="ref-count" class="count">0 件</span></h3>
+                        <span class="reflist-help">このブラウザに保存</span>
+                    </div>
                     <p id="number-help" hidden></p>
                     <ol class="reflist-items" id="ref-list"></ol>
                     <button type="button" id="undo-removal" hidden></button>
-                    <p class="reflist-empty" id="ref-empty">「リストに追加」で、本文に貼る引用番号と文献一覧を作れます。</p>
+                    <div class="reflist-empty" id="ref-empty">
+                        <div class="specimen">
+                            <h3 id="example-kind"></h3>
+                            <div class="proof">
+                                <div><h4>本文中の引用</h4><p id="example-body"></p></div>
+                                <div><h4>参考文献一覧</h4><p id="example-list"></p></div>
+                            </div>
+                        </div>
+                        <p>「リストに追加」で、本文用の引用と文献一覧をコピーできます。</p>
+                    </div>
                     <div class="reflist-actions">
                         <button class="btn btn-primary" id="copy-numbered" type="button" disabled>番号付きで一覧をコピー</button>
+                        <button class="btn btn-secondary" id="download-btn" type="button" disabled>テキストで保存</button>
                         <button class="btn btn-secondary" id="copy-all-btn" type="button" disabled>
                             <svg class="icon"><use href="#i-copy"/></svg><span>番号なしでコピー</span>
                         </button>
-                        <button class="btn btn-secondary" id="download-btn" type="button" disabled>テキストで保存</button>
                         <button class="btn btn-secondary" id="ai-list" type="button" disabled aria-haspopup="dialog">ChatGPTでリストを点検</button>
                         <button class="btn btn-ghost" id="clear-list-btn" type="button" disabled>すべて削除</button>
-                    </div>
-                    <div class="bulk">
-                        <button class="bulk-toggle" id="bulk-toggle" type="button" aria-expanded="false">
-                            <svg class="icon"><use href="#i-plus"/></svg><span>URL・DOI・ISBN をまとめて取り込む</span>
-                        </button>
-                        <div class="bulk-body" id="bulk-body" hidden>
-                            <label class="sr-only" for="bulk-input">まとめて取り込む URL・DOI・ISBN</label>
-                            <textarea id="bulk-input" rows="5" placeholder="1行に1つずつ&#10;https://kou.oita-ed.jp/hita/&#10;10.15077/jjet.43041&#10;9784297100339"></textarea>
-                            <div class="bulk-actions">
-                                <button class="btn btn-primary" id="bulk-run-btn" type="button">
-                                    <svg class="icon"><use href="#i-arrow"/></svg><span>取り込んでリストに追加</span>
-                                </button>
-                            </div>
-                            <div class="notice" role="status" id="bulk-notice" hidden></div>
-                            <ul class="bulk-log" id="bulk-log"></ul>
-                        </div>
                     </div>
                 </section>
             </aside>
         </div>
 
         <details id="body-check">
-            <summary>本文の引用と文献一覧を点検</summary>
+            <summary><svg class="icon"><use href="#i-paper"/></svg> 本文の引用と文献一覧を点検</summary>
             <div class="draft-inputs">
                 <label>原稿の本文（文献一覧を除く）
-                    <textarea id="body-text" rows="3" spellcheck="false" autocomplete="off" placeholder="引用した文[1]（p. 24）。"></textarea>
+                    <textarea id="body-text" rows="4" spellcheck="false" autocomplete="off" placeholder="引用した文[1]（p. 24）。"></textarea>
                 </label>
                 <label>原稿末尾の文献一覧（任意）
-                    <textarea id="draft-list" rows="3" spellcheck="false" autocomplete="off" placeholder="[1] で始まる文献を1行に1件"></textarea>
+                    <textarea id="draft-list" rows="4" spellcheck="false" autocomplete="off" placeholder="[1] で始まる文献を1行に1件"></textarea>
                 </label>
             </div>
             <div class="check-tools">
@@ -238,23 +271,22 @@
         </details>
 
         <section class="rules">
-            <p class="privacy">公開されている資料だけを検索してください。ページの取得には外部サービスを使用します。ログイン用や限定公開の URL は入力しないでください。</p>
             <h2>書誌の基本形</h2>
             <div class="rule-grid">
                 <div class="rule">
                     <h3><svg class="icon"><use href="#i-book"/></svg>書籍</h3>
                     <code>著者名(発行年), 書名, 版表示（任意）, 出版社</code>
-                    <p>めじろん太郎(2014), 大分県の鳥類, 日田出版</p>
+                    <p>星あかり観察班(2025), 月と星の観察ノート, 第2版, 星空出版</p>
                 </div>
                 <div class="rule">
                     <h3><svg class="icon"><use href="#i-paper"/></svg>論文</h3>
                     <code>著者名：タイトル, 雑誌名, 巻(号), pp.ページ (発表年)</code>
-                    <p>豆田町子：大分川の水質, 水の友, 50(10), pp.45-50 (2016)</p>
+                    <p>夜空研究会：星空の明るさと観測条件, 観測研究, 12(3), pp.21-34 (2025)</p>
                 </div>
                 <div class="rule">
                     <h3><svg class="icon"><use href="#i-globe"/></svg>Webサイト</h3>
                     <code>著者・団体名：タイトル, サイト名 (公開日・更新日), URL (閲覧年月日)</code>
-                    <p>日田高校の概要, 大分県立日田高等学校, https://kou.oita-ed.jp/hita/ (2020.07.27)</p>
+                    <p>星図の読み方, 星空資料室, https://example.org/ (2026.03.15)</p>
                 </div>
             </div>
             <details class="about">
@@ -315,7 +347,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-    <script src="script.js?v=20261230b"></script>
-    <script src="chatgpt.js?v=20261230b"></script>
+    <script src="script.js?v=20261230c"></script>
+    <script src="chatgpt.js?v=20261230c"></script>
 </body>
 </html>

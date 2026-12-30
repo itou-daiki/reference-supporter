@@ -133,3 +133,67 @@ for (const width of [1280,390,320]) {
         assert.match(await copied('#copy-other-style'),/練習館 調査室，2024/);
     });
 }
+
+for (const width of [1280,390,320]) {
+    test(engine+' '+width+'px　検索失敗から長い書名を入力し、版の訂正後に本文と一覧をコピー',async t=>{
+        const page = await browser.newPage({viewport:{width,height:844},serviceWorkers:'block'});
+        const errors = [];
+        t.after(async()=>{ await page.close(); assert.deepEqual(errors,[]); });
+        page.setDefaultTimeout(45000);
+        page.on('pageerror',error=>errors.push(error.message));
+        await page.route('**/*',r=>r.request().url().startsWith(base) ? r.continue() : r.abort());
+        await page.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{
+            writeText:async text=>{window.copied=text;}}}));
+        await page.goto(base);
+        const enter = selector=>page.press(selector,'Enter');
+        const title = '木かげの観察を続けよう　葉の重なりを通り抜ける光と地面に映る木もれ日の記録';
+        assert.equal(await page.locator('.reflist button:disabled:visible').count(),0);
+        await page.fill('#book-query','木かげの観察');
+        await enter('#book-query');
+        await page.waitForSelector('#book-notice.is-warn');
+        await page.fill('#book-title',title);
+        await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'book-authors');
+        await page.fill('#book-authors','光の記録班');
+        await page.fill('#book-publisher','空色書房');
+        await page.fill('#book-year','20X5');
+        assert.ok(await page.isVisible('#book-year-error'));
+        await page.fill('#book-year','2025');
+        await page.fill('#book-edition','初版');
+        assert.ok(await page.locator('#book-title').evaluate(e=>e.scrollWidth<=e.clientWidth+1 && e.scrollHeight<=e.clientHeight+1));
+        await enter('#add-btn');
+        assert.ok(await page.locator('.ref-item').evaluate(e=>e===document.activeElement));
+        await page.fill('[data-act=locator]','41');
+        await enter('[data-act=edit]');
+        await page.fill('#book-edition','第2版');
+        page.once('dialog',d=>d.accept());
+        await enter('#replace-entry');
+        assert.equal(await page.inputValue('[data-act=locator]'),'');
+        await enter('#copy-btn');
+        assert.match(await page.evaluate(()=>window.copied),/第2版/);
+        await page.fill('[data-act=locator]','53');
+        await page.keyboard.press('Enter');
+        const marker = await page.evaluate(()=>window.copied);
+        if (engine === 'chromium') {
+            await page.keyboard.press('Tab');
+            assert.equal(await page.evaluate(()=>document.activeElement.dataset.act),'cite');
+            await page.keyboard.press('Enter');
+            assert.equal(await page.evaluate(()=>window.copied),marker);
+        }
+        assert.equal(marker,'[1]（p. 53）');
+        assert.equal(await page.innerText('.marker'),marker);
+        await enter('#copy-numbered');
+        const list = await page.evaluate(()=>window.copied);
+        assert.ok(list.includes(title.replace('　',' ')));
+        assert.match(list,/第2版/);
+        assert.doesNotMatch(list,/初版|53/);
+        if(width===1280) await enter('#jump-check');
+        else await enter('#body-check summary');
+        await page.fill('#body-text','光の形を比べる'+marker+'。');
+        await page.fill('#draft-list',list);
+        assert.match(await page.innerText('#body-result'),/書誌が一致/);
+        for(const selector of ['html','.work-main','.ref-item .proof','#body-trace']) {
+            assert.ok(await page.locator(selector).evaluate(e=>e.scrollWidth<=e.clientWidth+1),selector);
+        }
+    });
+}
